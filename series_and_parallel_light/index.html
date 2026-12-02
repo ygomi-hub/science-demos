@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>豆電球 直列と並列</title>
+<style>
+/*
+VOICE: 理科室の実験ノート。やさしく、数字は正確に
+IDEA: 黒板に描いた回路図に、本物の豆電球が光る
+PICTURE: 回路図キャンバス。電球の光と電流の点の速さで差を見せる
+COLOUR and TYPE: 黒板の深緑、チョークの白、電球の暖色、電流は黄色
+LAYOUT: 上に問い、中央に回路、下に切替ボタンと式・メーター
+*/
+:root{color-scheme:dark;--bg:#14231d;--board:#1c3028;--ink:#eef2ea;--sub:#a9bdb2;--line:#cfd8d0;--warm:#ffcf5a;--acc:#ff8a3d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;overflow-x:clip}
+main{max-width:600px;margin:0 auto;padding:16px 12px 32px}
+h1{font-size:clamp(22px,5.4vw,30px);line-height:1.25;margin:4px 0 6px;text-wrap:balance}
+.hint{color:var(--warm);margin:0 0 10px;font-size:15px}
+.fig{position:relative;width:100%;aspect-ratio:480/420;background:var(--board);border-radius:12px;box-shadow:inset 0 0 0 1px #2c463a}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0}
+.seg button{min-height:48px;font:inherit;font-size:15px;border-radius:10px;border:1px solid #3c5a4c;background:#20362d;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--warm);color:#2a1d00;border-color:var(--warm);font-weight:700}
+.seg button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.card{background:#1a2c25;border-radius:12px;padding:12px 14px;margin-top:8px}
+.eq{font-size:15px;margin:0 0 4px;white-space:normal}
+.eq b{color:var(--warm);white-space:nowrap}
+.meter{display:grid;grid-template-columns:8.4em minmax(0,1fr) 3.2em;align-items:center;gap:8px;margin-top:8px;font-size:14px;white-space:nowrap}
+.bar{height:14px;background:#0f1c17;border-radius:7px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:7px;transition:width .5s}
+.meter output{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.note{color:var(--sub);font-size:13px;margin:12px 0 0}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>豆電球2個、直列と並列でどっちが明るい？</h1>
+<p class="hint">電球の明るさと、黄色い点（電流）の速さを見くらべよう</p>
+<div class="fig"><canvas id="cv"></canvas></div>
+<div class="seg" role="group" aria-label="つなぎ方">
+  <button id="b0" data-m="0">1個だけ</button>
+  <button id="b1" data-m="1">直列で2個</button>
+  <button id="b2" data-m="2">並列で2個</button>
+</div>
+<div class="card">
+  <p class="eq" id="eq1"></p>
+  <p class="eq" id="eq2"></p>
+  <div class="meter"><span>明るさの目安</span><div class="bar"><i id="m1" style="background:var(--warm)"></i></div><output id="o1"></output></div>
+  <div class="meter"><span>電池の減る速さ</span><div class="bar"><i id="m2" style="background:var(--acc)"></i></div><output id="o2"></output></div>
+</div>
+<p class="note">※乾電池1.5V、豆電球1個の抵抗（電気の通りにくさ）を5Ωで一定として計算。「明るさの目安」は、電球1個が使う電力（電圧×電流）を「1個だけ」＝100%として比べたもの。本物の豆電球は、電力が減るとフィラメントの温度が下がって光がもっと弱くなるので、直列では25%よりさらに暗く見えます。</p>
+</main>
+<script>
+{
+const V = 1.5, R = 5;
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = 480, H = 420;
+const X0 = 60, XR = 420, XM = 300, YT = 70, YB = 350, BR = 24;
+
+// 各モード：配線セグメント [x1,y1,x2,y2,電流A]、電球 [x,y,電圧V,電流A]
+function build(m) {
+  const segs = [], bulbs = [];
+  const v = (x, y1, y2, i) => segs.push([x, y1, x, y2, i]);
+  const h = (y, x1, x2, i) => segs.push([x1, y, x2, y, i]);
+  if (m === 0) {
+    const I = V / R;
+    v(X0, 180, YT, I); h(YT, X0, XR, I); v(XR, YT, 210 - BR - 2, I);
+    v(XR, 210 + BR + 2, YB, I); h(YB, XR, X0, I); v(X0, YB, 240, I);
+    bulbs.push([XR, 210, V, I]);
+  } else if (m === 1) {
+    const I = V / (2 * R);
+    v(X0, 180, YT, I); h(YT, X0, XR, I); v(XR, YT, 140 - BR - 2, I);
+    v(XR, 140 + BR + 2, 280 - BR - 2, I); v(XR, 280 + BR + 2, YB, I);
+    h(YB, XR, X0, I); v(X0, YB, 240, I);
+    bulbs.push([XR, 140, V / 2, I], [XR, 280, V / 2, I]);
+  } else {
+    const I = V / R;
+    v(X0, 180, YT, 2 * I); h(YT, X0, XM, 2 * I); h(YT, XM, XR, I);
+    v(XM, YT, 210 - BR - 2, I); v(XM, 210 + BR + 2, YB, I);
+    v(XR, YT, 210 - BR - 2, I); v(XR, 210 + BR + 2, YB, I);
+    h(YB, XR, XM, I); h(YB, XM, X0, 2 * I); v(X0, YB, 240, 2 * I);
+    bulbs.push([XM, 210, V, I], [XR, 210, V, I]);
+  }
+  return { segs, bulbs };
+}
+
+const P1 = V * V / R;  // 1個だけの電力 = 100%
+let mode = 0, cur = build(0), phase = [], shown = 0;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const titles = ['1個だけ：基準の明るさ', '直列：1本道でつなぐ', '並列：枝分かれしてつなぐ'];
+const f2 = x => x.toFixed(2);
+
+function setMode(m) {
+  mode = m; cur = build(m); phase = cur.segs.map(() => 0); shown = 0;
+  for (const b of document.querySelectorAll('.seg button'))
+    b.setAttribute('aria-pressed', String(+b.dataset.m === m));
+  const [, , vb, ib] = cur.bulbs[0];
+  const total = m === 2 ? 2 * ib : ib;
+  const pct = Math.round(vb * ib / P1 * 100);
+  const drain = total / (V / R);
+  const e1 = document.getElementById('eq1'), e2 = document.getElementById('eq2');
+  if (m === 0) {
+    e1.innerHTML = `電流 = 電圧 ÷ 抵抗 = 1.5 ÷ 5 = <b>${f2(ib)} A</b>`;
+    e2.innerHTML = `電球の電力 = 電圧 × 電流 = 1.5 × ${f2(ib)} = <b>${f2(vb * ib)} W</b>`;
+  } else if (m === 1) {
+    e1.innerHTML = `電流 = 1.5 ÷ (5 + 5) = <b>${f2(ib)} A</b>（抵抗が2倍で電流は半分）`;
+    e2.innerHTML = `電球1個の電力 = ${f2(vb)} V × ${f2(ib)} A = <b>${f2(vb * ib)} W</b>（電圧も半分ずつ）`;
+  } else {
+    e1.innerHTML = `電球1個ごとに 1.5 ÷ 5 = <b>${f2(ib)} A</b>、電池からは合計 <b>${f2(total)} A</b>`;
+    e2.innerHTML = `電球1個の電力 = 1.5 V × ${f2(ib)} A = <b>${f2(vb * ib)} W</b>（どちらも1.5Vがかかる）`;
+  }
+  document.getElementById('m1').style.width = pct + '%';
+  document.getElementById('o1').textContent = pct + '%';
+  document.getElementById('m2').style.width = (drain / 2 * 100) + '%';
+  document.getElementById('o2').textContent = '×' + (drain === 0.5 ? '½' : drain);
+}
+
+document.querySelector('.seg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (b) setMode(+b.dataset.m);
+});
+document.addEventListener('keydown', e => {
+  if (['1', '2', '3'].includes(e.key)) setMode(+e.key - 1);
+});
+
+function resize() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+}
+const ro = new ResizeObserver(resize); ro.observe(cv);
+
+function battery() {
+  const x = X0;
+  ctx.strokeStyle = '#cfd8d0'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x, 180); ctx.lineTo(x, 196); ctx.moveTo(x, 224); ctx.lineTo(x, 240); ctx.stroke();
+  ctx.strokeStyle = '#fff';
+  ctx.beginPath(); ctx.moveTo(x - 26, 196); ctx.lineTo(x + 26, 196); ctx.stroke();
+  ctx.lineWidth = 9;
+  ctx.beginPath(); ctx.moveTo(x - 13, 224); ctx.lineTo(x + 13, 224); ctx.stroke();
+  ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#ff7b6b'; ctx.fillText('+', x + 32, 203);
+  ctx.fillStyle = '#7fb8ff'; ctx.fillText('−', x + 32, 232);
+  ctx.fillStyle = '#eef2ea'; ctx.font = '16px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('乾電池', x + 16, 266); ctx.fillText('1.5V', x + 16, 286);
+}
+
+function bulb(x, y, b) {
+  // ガラス
+  const g = ctx.createRadialGradient(x - 6, y - 8, 2, x, y, BR);
+  g.addColorStop(0, `rgb(${120 + 135 * b},${120 + 110 * b},${110 + 30 * b})`);
+  g.addColorStop(1, `rgb(${50 + 150 * b},${60 + 110 * b},${55 + 20 * b})`);
+  ctx.fillStyle = g; ctx.strokeStyle = '#e8eee6'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(x, y, BR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  // フィラメント
+  ctx.strokeStyle = b > 0.05 ? `rgb(255,${200 + 55 * b},${120 + 100 * b})` : '#7d6a55';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x, y - BR); ctx.lineTo(x - 8, y - 6);
+  for (let k = 0; k < 4; k++) ctx.lineTo(x - 8 + k * 5.3 + 2.6, y + (k % 2 ? -6 : 2));
+  ctx.lineTo(x + 8, y - 6); ctx.lineTo(x, y + BR); ctx.stroke();
+}
+
+function glow(x, y, b) {
+  if (b < 0.01) return;
+  const r = 34 + 96 * b;
+  const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+  g.addColorStop(0, `rgba(255,220,120,${0.85 * b})`);
+  g.addColorStop(0.35, `rgba(255,190,80,${0.35 * b})`);
+  g.addColorStop(1, 'rgba(255,170,60,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  shown += (1 - shown) * Math.min(1, dt * 6);
+  ctx.clearRect(0, 0, W, H);
+
+  // 見出し
+  ctx.fillStyle = '#ffcf5a'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText(titles[mode], 20, 34);
+
+  // 配線
+  ctx.strokeStyle = '#cfd8d0'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const [x1, y1, x2, y2] of cur.segs) { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); }
+  ctx.stroke();
+  if (mode === 2) {
+    ctx.fillStyle = '#cfd8d0';
+    for (const y of [YT, YB]) { ctx.beginPath(); ctx.arc(XM, y, 6, 0, Math.PI * 2); ctx.fill(); }
+  }
+
+  // 電流の点（速さ ∝ 電流）
+  const sp = 22;
+  ctx.fillStyle = '#ffe14d';
+  cur.segs.forEach((s, k) => {
+    const [x1, y1, x2, y2, I] = s;
+    if (!reduce) phase[k] += I * 220 * dt;
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    for (let d = phase[k] % sp; d < len; d += sp) {
+      const t = d / len;
+      ctx.beginPath(); ctx.arc(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, 3.6, 0, Math.PI * 2); ctx.fill();
+    }
+  });
+
+  battery();
+
+  // 電球
+  for (const [x, y, vb, ib] of cur.bulbs) bulb(x, y, (vb * ib / P1) * shown);
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [x, y, vb, ib] of cur.bulbs) glow(x, y, (vb * ib / P1) * shown);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'right'; ctx.fillStyle = '#eef2ea';
+  for (const [x, y, vb, ib] of cur.bulbs) {
+    ctx.fillText(Math.round(vb * ib / P1 * 100) + '%', x - BR - 10, y - 2);
+    ctx.font = '13px sans-serif'; ctx.fillStyle = '#a9bdb2';
+    ctx.fillText(f2(vb) + 'V', x - BR - 10, y + 16);
+    ctx.font = 'bold 17px sans-serif'; ctx.fillStyle = '#eef2ea';
+  }
+
+  // 凡例
+  ctx.textAlign = 'left'; ctx.font = '14px sans-serif'; ctx.fillStyle = '#a9bdb2';
+  ctx.fillText('● 黄色い点 = 電流（＋から−へ）。速いほど電流が大きい', 20, 395);
+  ctx.fillStyle = '#ffe14d'; ctx.fillText('●', 20, 395);
+
+  requestAnimationFrame(frame);
+}
+
+resize(); setMode(0); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

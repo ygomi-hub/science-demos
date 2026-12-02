@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>水で考える 直列と並列</title>
+<style>
+/*
+VOICE: 理科室の実験ノート。電球デモと対になる
+IDEA: 水面がいつも同じ高さの水そうから、細い管を通して水を流す
+PICTURE: 水そう・パイプ・細い管・水位計のキャンバス。水位計の高さで電圧を見せる
+COLOUR and TYPE: 夜の深い青緑、水は青、勢いは暖色
+LAYOUT: 上に問い、中央に装置、下に切替ボタン・式・メーター・対応表
+*/
+:root{color-scheme:dark;--bg:#10202a;--board:#162c38;--ink:#eef3f5;--sub:#a3bac4;--warm:#ffcf5a;--acc:#ff8a3d;--water:#5cc8ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;overflow-x:clip}
+main{max-width:600px;margin:0 auto;padding:16px 12px 32px}
+h1{font-size:clamp(22px,5.4vw,30px);line-height:1.25;margin:4px 0 6px;text-wrap:balance}
+.hint{color:var(--warm);margin:0 0 10px;font-size:15px}
+.fig{position:relative;width:100%;aspect-ratio:480/420;background:var(--board);border-radius:12px;box-shadow:inset 0 0 0 1px #2a4756}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0}
+.seg button{min-height:48px;font:inherit;font-size:15px;border-radius:10px;border:1px solid #37596a;background:#1b3442;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--warm);color:#2a1d00;border-color:var(--warm);font-weight:700}
+.seg button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.card{background:#152936;border-radius:12px;padding:12px 14px;margin-top:8px}
+.eq{font-size:15px;margin:0 0 4px}
+.eq b{color:var(--warm);white-space:nowrap}
+.meter{display:grid;grid-template-columns:9.4em minmax(0,1fr) 3.2em;align-items:center;gap:8px;margin-top:8px;font-size:14px;white-space:nowrap}
+.bar{height:14px;background:#0c1820;border-radius:7px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:7px;transition:width .5s}
+.meter output{text-align:right;font-variant-numeric:tabular-nums}
+h2{font-size:17px;margin:18px 0 6px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td{padding:6px 4px;border-bottom:1px solid #26404d;vertical-align:top}
+td:first-child{color:var(--water);width:50%}
+.note{color:var(--sub);font-size:13px;margin:12px 0 0}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>水で考える：細い管を直列と並列につなぐと？</h1>
+<p class="hint">水位計の高さ（その場所の電圧）と、羽根車の光り方を見くらべよう</p>
+<div class="fig"><canvas id="cv"></canvas></div>
+<div class="seg" role="group" aria-label="つなぎ方">
+  <button id="b0" data-m="0">1本だけ</button>
+  <button id="b1" data-m="1">直列で2本</button>
+  <button id="b2" data-m="2">並列で2本</button>
+</div>
+<div class="card">
+  <p class="eq" id="eq1"></p>
+  <p class="eq" id="eq2"></p>
+  <div class="meter"><span>細い管1本の勢い</span><div class="bar"><i id="m1" style="background:var(--warm)"></i></div><output id="o1"></output></div>
+  <div class="meter"><span>バケツのたまる速さ</span><div class="bar"><i id="m2" style="background:var(--acc)"></i></div><output id="o2"></output></div>
+</div>
+<h2>電気と水の対応</h2>
+<table>
+  <tr><td>水面がいつも同じ高さの水そう</td><td>乾電池（1.5V）</td></tr>
+  <tr><td>水面と出口の高さの差</td><td>電圧</td></tr>
+  <tr><td>流れる水の量（羽根車の回る速さ）</td><td>電流</td></tr>
+  <tr><td>水を通しにくい細い管</td><td>豆電球（抵抗）</td></tr>
+  <tr><td>水位計に立つ水の高さ</td><td>その場所の電圧</td></tr>
+  <tr><td>勢い ＝ 高さの差 × 水の量</td><td>電力 ＝ 電圧 × 電流（明るさの目安）</td></tr>
+  <tr><td>バケツにたまった水</td><td>電池から出ていった電気の量</td></tr>
+</table>
+<p class="note">※数値は電球デモと同じ（高さの差1.5、細い管1本の通しにくさ5）。太いパイプは水をらくに通すので、パイプの中では高さの差が減らないとしています。電気は回路をぐるっと一周しますが、この水の装置は上から下へ流れて終わります。そこは、たとえと本物の違いです。</p>
+</main>
+<script>
+{
+const H0 = 1.5, R = 5;
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = 480, H = 420;
+const YP = 320, YL = 100, PX = 220 / H0;   // パイプの高さ、水面、1あたりのピクセル
+const TX1 = 22, TX2 = 110, OUT = 440;
+const yOf = h => YP - h * PX;
+
+// segs: [x1,y1,x2,y2,水の量,細い管?]  res: [中心x,中心y,高さの差,水の量]  tubes: [x,パイプy,その場所の高さ]
+function build(m) {
+  const s = [], r = [], t = [];
+  const L = (x1, y1, x2, y2, q, n = false) => s.push([x1, y1, x2, y2, q, n]);
+  if (m === 0) {
+    const q = H0 / R;
+    L(TX2, YP, 240, YP, q); L(240, YP, 310, YP, q, true); L(310, YP, OUT, YP, q);
+    r.push([275, YP, H0, q]); t.push([165, YP, H0], [385, YP, 0]);
+  } else if (m === 1) {
+    const q = H0 / (2 * R);
+    L(TX2, YP, 180, YP, q); L(180, YP, 250, YP, q, true); L(250, YP, 300, YP, q);
+    L(300, YP, 370, YP, q, true); L(370, YP, OUT, YP, q);
+    r.push([215, YP, H0 / 2, q], [335, YP, H0 / 2, q]);
+    t.push([145, YP, H0], [275, YP, H0 / 2], [405, YP, 0]);
+  } else {
+    const q = H0 / R, YU = 230;
+    L(TX2, YP, 165, YP, 2 * q);
+    L(165, YP, 245, YP, q); L(245, YP, 315, YP, q, true); L(315, YP, 400, YP, q);
+    L(165, YP, 165, YU, q); L(165, YU, 245, YU, q); L(245, YU, 315, YU, q, true);
+    L(315, YU, 400, YU, q); L(400, YU, 400, YP, q);
+    L(400, YP, OUT, YP, 2 * q);
+    r.push([280, YP, H0, q], [280, YU, H0, q]); t.push([138, YP, H0], [420, YP, 0]);
+  }
+  return { s, r, t };
+}
+
+const P1 = H0 * H0 / R, Q1 = H0 / R;
+let mode = 0, cur = build(0), phase = [], ang = [], lv = [], shown = 0, fill = 0, drip = 0;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const titles = ['1本だけ：基準', '直列：1本のパイプに2本ならべる', '並列：パイプを枝分かれさせる'];
+const f2 = x => x.toFixed(2);
+const totalQ = () => cur.s[0][4];
+
+function setMode(m) {
+  mode = m; cur = build(m);
+  phase = cur.s.map(() => 0); ang = cur.r.map(() => 0); lv = cur.t.map(() => 0); shown = 0; fill = 0;
+  for (const b of document.querySelectorAll('.seg button'))
+    b.setAttribute('aria-pressed', String(+b.dataset.m === m));
+  const [, , h, q] = cur.r[0], tot = totalQ();
+  const pct = Math.round(h * q / P1 * 100), rate = tot / Q1;
+  const e1 = document.getElementById('eq1'), e2 = document.getElementById('eq2');
+  if (m === 0) {
+    e1.innerHTML = `水の量 = 高さの差 ÷ 通しにくさ = 1.5 ÷ 5 = <b>${f2(q)}</b>`;
+    e2.innerHTML = `勢い = 高さの差 × 水の量 = 1.5 × ${f2(q)} = <b>${f2(h * q)}</b>`;
+  } else if (m === 1) {
+    e1.innerHTML = `水の量 = 1.5 ÷ (5 + 5) = <b>${f2(q)}</b>（通しにくさ2倍で水は半分）`;
+    e2.innerHTML = `1本の勢い = 高さの差 ${f2(h)} × ${f2(q)} = <b>${f2(h * q)}</b>（まん中の水位計が半分の高さ）`;
+  } else {
+    e1.innerHTML = `1本ごとに 1.5 ÷ 5 = <b>${f2(q)}</b>、水そうからは合計 <b>${f2(tot)}</b>`;
+    e2.innerHTML = `1本の勢い = 高さの差 1.5 × ${f2(q)} = <b>${f2(h * q)}</b>（どちらにも差がまるごとかかる）`;
+  }
+  document.getElementById('m1').style.width = pct + '%';
+  document.getElementById('o1').textContent = pct + '%';
+  document.getElementById('m2').style.width = (rate / 2 * 100) + '%';
+  document.getElementById('o2').textContent = '×' + (rate === 0.5 ? '½' : rate);
+}
+
+document.querySelector('.seg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (b) setMode(+b.dataset.m);
+});
+document.addEventListener('keydown', e => {
+  if (['1', '2', '3'].includes(e.key)) setMode(+e.key - 1);
+});
+
+function resize() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+}
+const ro = new ResizeObserver(resize); ro.observe(cv);
+
+const WATER = '#2f86bd', DOT = '#c4ecff', GLASS = 'rgba(220,240,250,.55)';
+
+function tank() {
+  // 水
+  ctx.fillStyle = WATER; ctx.fillRect(TX1, YL, TX2 - TX1, 345 - YL);
+  ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(TX1, YL, TX2 - TX1, 3);
+  // かべ
+  ctx.strokeStyle = '#d6e3ea'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(TX1, YL); ctx.lineTo(TX1, 345); ctx.lineTo(TX2, 345); ctx.lineTo(TX2, YP + 11); ctx.moveTo(TX2, YP - 11); ctx.lineTo(TX2, 70); ctx.stroke();
+  // 蛇口
+  ctx.fillStyle = '#9fb3bd'; ctx.fillRect(40, 44, 34, 9); ctx.fillRect(66, 44, 9, 18);
+  ctx.fillStyle = DOT;
+  for (let k = 0; k < 4; k++) {
+    const y = 64 + ((drip * 90 + k * 9) % 36);
+    ctx.beginPath(); ctx.arc(70, y, 2.6, 0, Math.PI * 2); ctx.fill();
+  }
+  // あふれ（左のふちからこぼれる）
+  for (let k = 0; k < 10; k++) {
+    const y = YL + ((drip * 140 + k * 24) % 245);
+    ctx.beginPath(); ctx.arc(TX1 - 6, y, 2.4, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = '#eef3f5'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('水そう', (TX1 + TX2) / 2, 372); ctx.fillStyle = '#a3bac4'; ctx.font = '12px sans-serif';
+  ctx.fillText('（電池）', (TX1 + TX2) / 2, 388);
+  ctx.textAlign = 'left'; ctx.fillText('あふれた水', 6, YL - 32); ctx.fillText('は捨てる', 6, YL - 18);
+}
+
+function impeller(x, y, a, b) {
+  if (b > 0.01) {
+    const rg = 28 + 60 * b, g = ctx.createRadialGradient(x, y, 4, x, y, rg);
+    g.addColorStop(0, `rgba(255,207,90,${0.75 * b})`); g.addColorStop(1, 'rgba(255,190,70,0)');
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rg, 0, Math.PI * 2); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.fillStyle = '#1f5f86'; ctx.strokeStyle = '#d6e3ea'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, 17, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = '#ffe08a'; ctx.lineWidth = 3;
+  for (let k = 0; k < 4; k++) {
+    const t = a + k * Math.PI / 2;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 13 * Math.cos(t), y + 13 * Math.sin(t)); ctx.stroke();
+  }
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  const k6 = Math.min(1, dt * 4);
+  shown += (1 - shown) * k6;
+  if (!reduce) drip += dt;
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.fillStyle = '#ffcf5a'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText(titles[mode], 140, 34);
+
+  // 水面の高さの線
+  ctx.strokeStyle = 'rgba(163,186,196,.4)'; ctx.lineWidth = 1; ctx.setLineDash([5, 6]);
+  ctx.beginPath(); ctx.moveTo(TX2 + 4, YL); ctx.lineTo(452, YL); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#a3bac4'; ctx.font = '12px sans-serif'; ctx.textAlign = 'right';
+  ctx.fillText('水面の高さ（いつも同じ）', 452, YL - 6);
+
+  // 水位計（その場所の高さ）
+  cur.t.forEach(([x, yp, h], k) => {
+    lv[k] += (h - lv[k]) * k6;
+    const top = 74;
+    ctx.fillStyle = WATER; ctx.fillRect(x - 5, yOf(lv[k]), 10, yp - yOf(lv[k]));
+    ctx.strokeStyle = GLASS; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x - 6, top); ctx.lineTo(x - 6, yp - 8); ctx.moveTo(x + 6, top); ctx.lineTo(x + 6, yp - 8); ctx.stroke();
+    ctx.fillStyle = '#eef3f5'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(f2(h), x, top - 6);
+  });
+
+  // パイプ
+  // 外側→内側の順にまとめて描き、つなぎ目に線が出ないようにする
+  const pass = (narrow, color, width) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const [x1, y1, x2, y2, , n] of cur.s) if (n === narrow) { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); }
+    ctx.stroke();
+  };
+  pass(true, '#9fb3bd', 12); pass(false, '#d6e3ea', 22);
+  pass(true, WATER, 6); pass(false, WATER, 16);
+  ctx.fillStyle = '#162c38'; ctx.fillRect(OUT, YP - 12, 14, 24);
+  tank();
+
+  // 水の粒（速さ ∝ 水の量）
+  const sp = 20;
+  ctx.fillStyle = DOT;
+  cur.s.forEach((s, k) => {
+    const [x1, y1, x2, y2, q] = s;
+    if (!reduce) phase[k] += q * 220 * dt;
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    for (let d = phase[k] % sp; d < len; d += sp) {
+      const t = d / len;
+      ctx.beginPath(); ctx.arc(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, 2.8, 0, Math.PI * 2); ctx.fill();
+    }
+  });
+
+  // 出口 → バケツ
+  const tot = totalQ();
+  if (!reduce) fill += tot / Q1 * 0.12 * dt;
+  if (fill > 1) fill = 0;
+  for (let k = 0; k < 4; k++) {
+    const y = YP + 4 + ((drip * tot * 400 + k * 9) % 36);
+    ctx.beginPath(); ctx.arc(OUT + 4, y, 2.8, 0, Math.PI * 2); ctx.fill();
+  }
+  const bx = 418, by = 352, bw = 52, bh = 48;
+  ctx.fillStyle = WATER; ctx.fillRect(bx, by + bh * (1 - fill), bw, bh * fill);
+  ctx.strokeStyle = '#d6e3ea'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(bx, by - 4); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by - 4); ctx.stroke();
+  ctx.fillStyle = '#a3bac4'; ctx.font = '12px sans-serif'; ctx.textAlign = 'right';
+  ctx.fillText('バケツ', bx - 6, by + 30);
+
+  // 細い管の羽根車（回転 ∝ 水の量、光 ∝ 勢い）
+  cur.r.forEach(([x, y, h, q], k) => {
+    const b = (h * q / P1) * shown;
+    if (!reduce) ang[k] += q / Q1 * 7 * dt;
+    impeller(x, y, ang[k], b);
+    ctx.fillStyle = '#eef3f5'; ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(Math.round(h * q / P1 * 100) + '%', x, y + 38);
+  });
+
+  // 高さの差の矢印
+  ctx.strokeStyle = '#ffcf5a'; ctx.fillStyle = '#ffcf5a'; ctx.lineWidth = 2;
+  const ax = 462;
+  ctx.beginPath(); ctx.moveTo(ax, YL + 4); ctx.lineTo(ax, YP - 4); ctx.stroke();
+  for (const [y, d] of [[YL, 1], [YP, -1]]) {
+    ctx.beginPath(); ctx.moveTo(ax, y); ctx.lineTo(ax - 5, y + 9 * d); ctx.lineTo(ax + 5, y + 9 * d); ctx.fill();
+  }
+  ctx.save(); ctx.translate(ax - 8, (YL + YP) / 2); ctx.rotate(-Math.PI / 2);
+  ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('高さの差 1.5', 0, 0); ctx.restore();
+
+  ctx.textAlign = 'left'; ctx.font = '13px sans-serif'; ctx.fillStyle = '#a3bac4';
+  ctx.fillText('水位計の数字 = その場所の高さ（電圧）', 140, 408);
+
+  requestAnimationFrame(frame);
+}
+
+resize(); setMode(0); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
