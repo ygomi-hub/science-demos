@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8+5を一瞬で 10このケースにザーッ</title>
+<style>
+/*
+VOICE: さんすうノート。やさしく、1手ずつ
+IDEA: 10こ入る縦長ケースに足す数を落とすと、10こで満杯になり、のこりが一のくらいに積み上がる
+PICTURE: 左にメスシリンダーのようなケース（十のくらい）、右に置き場（一のくらい）、上にじょうご
+COLOUR and TYPE: 方眼ノートの白、青と橙のブロック、太い数字
+LAYOUT: 問い → キャンバス → ボタン2つ → 式と説明
+*/
+:root{--bg:#fbf7ef;--panel:#fffdf8;--ink:#2a2622;--sub:#6f665c;--line:#e4dccd;--blue:#3b7ddd;--org:#f08c1a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;overflow-x:clip}
+main{max-width:520px;margin:0 auto;padding:16px 12px 32px}
+h1{font-size:clamp(22px,5.4vw,30px);line-height:1.25;margin:4px 0 6px;text-wrap:balance}
+.nw{display:inline-block}
+.hint{color:#b25e00;margin:0 0 10px;font-size:15px;font-weight:bold}
+.fig{position:relative;width:100%;aspect-ratio:1080/1560;background:var(--panel);border-radius:12px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line)}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.ctrl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin:12px 0}
+button{min-height:52px;padding:0 16px;font:inherit;font-size:17px;font-weight:bold;border-radius:12px;cursor:pointer;white-space:nowrap}
+#start{background:var(--org);color:#fff;border:0}
+#change{background:#fff;color:var(--ink);border:2px solid var(--line)}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.card{background:#fff;border-radius:12px;padding:12px 14px;box-shadow:inset 0 0 0 1px var(--line)}
+.eq{font-size:clamp(22px,5.6vw,28px);font-weight:bold;margin:0 0 4px;font-variant-numeric:tabular-nums}
+.eq .o{color:var(--org)}.eq .b{color:var(--blue)}.eq .g{color:#b07d00}
+.say{margin:0;font-size:16px;min-height:1.6em}
+.note{color:var(--sub);font-size:13px;margin:12px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1><span class="nw" id="q">8+5を</span><span class="nw">一瞬で考える</span></h1>
+<p class="hint">10こ入るケースに、足す数をザーッと落とそう</p>
+<div class="fig"><canvas id="cv" role="img" aria-label="10こ入るケースにブロックを落とし、あふれた分が一のくらいに積み上がる図"></canvas></div>
+<div class="ctrl">
+  <button id="start">スタート ▶</button>
+  <button id="change">問題をかえる</button>
+</div>
+<div class="card">
+  <p class="eq" id="eq"></p>
+  <p class="say" id="say" aria-live="polite"></p>
+</div>
+<p class="note">※ケースには10こまでしか入りません。10こで満杯になったら、それが十のくらいの「1」。入りきらなかった分が一のくらいの数です。</p>
+</main>
+<script>
+{
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const W = 1080, H = 1560, OFF = 340;           // 描画座標は y=340〜1900 を使う
+const F = '"Hiragino Sans","Noto Sans JP","Noto Sans CJK JP",sans-serif';
+const BLUE = '#3b7ddd', ORG = '#f08c1a', INK = '#2a2622', SUB = '#6f665c', GOLD = '#e0a800';
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// レイアウト
+const LX = 380, RX = 770;
+const BOT = 1620, P = 100, CW = 150;
+const TOP = BOT - 10 * P;
+const SPAWN = 430, DECK = 545;
+const BW = 126, BH = 86;
+const V0 = 300, G = 5200, CHUTE_V = 1700;
+
+function resize() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+}
+new ResizeObserver(resize).observe(cv);
+
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function T(t, x, y, s, c, al = 'center', w = 'bold') { ctx.font = `${w} ${s}px ${F}`; ctx.fillStyle = c; ctx.textAlign = al; ctx.textBaseline = 'middle'; ctx.fillText(t, x, y); }
+const fallT = d => (-V0 + Math.sqrt(V0 * V0 + 2 * G * d)) / G;
+const fallY = (y0, t) => y0 + V0 * t + 0.5 * G * t * t;
+const slotY = s => BOT - P / 2 - s * P;
+
+// ---- 1問ぶんの段取り ----
+function plan(a, b) {
+  const bl = [];
+  for (let i = 0; i < a; i++) bl.push({ c: BLUE, t0: -10, kind: 'in', s: i });   // 最初の数は、はじめから入っている
+  const tB0 = 0.3;
+  let t = tB0;
+  for (let j = 0; j < b; j++) {
+    const n = a + j;
+    bl.push(n < 10 ? { c: ORG, t0: t, kind: 'in', s: n } : { c: ORG, t0: t, kind: 'over', m: n - 10 });
+    t += 0.15;
+  }
+  for (const x of bl) {
+    if (x.kind === 'in') x.tEnd = x.t0 + fallT(slotY(x.s) - SPAWN);
+    else {
+      x.t1 = x.t0 + fallT(DECK - SPAWN);
+      x.t2 = x.t1 + Math.hypot(RX - LX, (TOP + 20) - DECK) / CHUTE_V;
+      x.tEnd = x.t2 + fallT(slotY(x.m) - (TOP + 20));
+    }
+  }
+  const full = bl.find(x => x.kind === 'in' && x.s === 9);
+  const tAll = Math.max(...bl.map(x => x.tEnd));
+  return { bl, tB0, tFull: full.tEnd, tDone: tAll + 0.4 };
+}
+function pos(x, τ) {
+  if (τ < x.t0) return null;
+  if (τ >= x.tEnd) return x.kind === 'in' ? [LX, slotY(x.s)] : [RX, slotY(x.m)];
+  if (x.kind === 'in' || τ < x.t1) return [LX, fallY(SPAWN, τ - x.t0)];
+  if (τ < x.t2) { const u = (τ - x.t1) / (x.t2 - x.t1); return [LX + (RX - LX) * u, DECK + (TOP + 20 - DECK) * u]; }
+  return [RX, fallY(TOP + 20, τ - x.t2)];
+}
+
+// ---- 状態 ----
+let a = 8, b = 5, pl = plan(8, 5), running = false, tStart = 0, τ = -1, lastCap = '';
+const btn = document.getElementById('start');
+
+function setProblem(na, nb) {
+  a = na; b = nb; pl = plan(a, b); running = false; τ = -1;
+  document.getElementById('q').textContent = `${a}+${b}を`;
+  btn.textContent = 'スタート ▶';
+  lastCap = ''; updateText();
+}
+btn.addEventListener('click', () => {
+  running = true; tStart = performance.now() / 1000; τ = 0;
+  btn.textContent = 'もう一度';
+});
+document.getElementById('change').addEventListener('click', () => {
+  const list = [];
+  for (let x = 2; x <= 9; x++) for (let y = 2; y <= 9; y++) if (x + y > 10 && !(x === a && y === b)) list.push([x, y]);
+  const [x, y] = list[(Math.random() * list.length) | 0];
+  setProblem(x, y);
+});
+
+function caption() {
+  const R = a + b - 10, K = 10 - a;
+  if (τ < 0) return [`ケースには、もう${a}こ入れておくよ。${b}こを足したら、どうなる？`, 0];
+  if (τ < pl.tFull) return [`${b}こを ザーッ！ あと${K}こで いっぱい。`, 2];
+  if (τ < pl.tDone) return [`10こで いっぱい！ 入りきらない分は となりへ。`, 3];
+  return [`いっぱいのケース1つが 十のくらいの「1」、のこり${R}こが 一のくらい。だから${a + b}。`, 4];
+}
+function updateText() {
+  const [say, st] = caption();
+  if (say === lastCap) return; lastCap = say;
+  const K = 10 - a, R = a + b - 10;
+  const A = `<span class="b">${a}</span>`, B = `<span class="o">${b}</span>`;
+  let eq = `${A} + ${B} = `;
+  if (st < 3) eq += '？';
+  else if (st === 3) eq += `${A} + <span class="o">${K}</span> + <span class="o">${R}</span>`;
+  else eq += `<span class="g">10</span> + <span class="o">${R}</span> = <span class="g">${a + b}</span>`;
+  document.getElementById('eq').innerHTML = eq;
+  document.getElementById('say').textContent = say;
+}
+
+// ---- 描画 ----
+function drawBlock(x, y, col) {
+  ctx.fillStyle = col; rr(x - BW / 2, y - BH / 2, BW, BH, 16); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.28)'; rr(x - BW / 2 + 14, y - BH / 2 + 9, BW - 28, 18, 9); ctx.fill();
+}
+function drawStage(glow) {
+  ctx.fillStyle = '#efe6d6';
+  ctx.beginPath(); ctx.moveTo(LX - 150, SPAWN - 40); ctx.lineTo(LX + 150, SPAWN - 40); ctx.lineTo(LX + 85, SPAWN + 50); ctx.lineTo(LX - 85, SPAWN + 50); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#c9bca8'; ctx.lineWidth = 14; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(LX + CW / 2 + 12, TOP - 8); ctx.lineTo(RX - CW / 2 + 10, TOP + 20 + BH / 2 + 6); ctx.stroke();
+  ctx.setLineDash([14, 12]); ctx.strokeStyle = '#d6cbb8'; ctx.lineWidth = 4;
+  rr(RX - CW / 2 - 8, BOT - 9 * P - 10, CW + 16, 9 * P + 18, 14); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(200,225,250,0.35)'; rr(LX - CW / 2 - 10, TOP, CW + 20, 10 * P + 14, [0, 0, 24, 24]); ctx.fill();
+  ctx.strokeStyle = glow > 0 ? `rgba(224,168,0,${0.6 + 0.4 * glow})` : '#7c93ad'; ctx.lineWidth = glow > 0 ? 10 + 6 * glow : 7;
+  ctx.beginPath(); ctx.moveTo(LX - CW / 2 - 10, TOP); ctx.lineTo(LX - CW / 2 - 10, BOT - 10);
+  ctx.arcTo(LX - CW / 2 - 10, BOT + 14, LX - CW / 2 + 14, BOT + 14, 24); ctx.lineTo(LX + CW / 2 - 14, BOT + 14);
+  ctx.arcTo(LX + CW / 2 + 10, BOT + 14, LX + CW / 2 + 10, BOT - 10, 24); ctx.lineTo(LX + CW / 2 + 10, TOP); ctx.stroke();
+  ctx.fillStyle = '#7c93ad'; rr(LX - CW / 2 - 40, BOT + 14, CW + 80, 16, 6); ctx.fill();
+  for (let s = 1; s <= 10; s++) {
+    const y = BOT - s * P, ten = s === 10;
+    ctx.strokeStyle = ten ? '#d0504a' : '#7c93ad'; ctx.lineWidth = ten ? 6 : 3;
+    ctx.beginPath(); ctx.moveTo(LX - CW / 2 - 10, y); ctx.lineTo(LX - CW / 2 - (ten ? 52 : 34), y); ctx.stroke();
+    T(String(s), LX - CW / 2 - (ten ? 82 : 62), y, ten ? 40 : 30, ten ? '#d0504a' : '#7c93ad');
+  }
+}
+
+function draw() {
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, -OFF * cv.height / H);
+  ctx.clearRect(0, OFF, W, H);
+  const glow = τ >= pl.tFull ? 0.5 + 0.5 * Math.sin((τ - pl.tFull) * 7) : 0;
+  drawStage(glow);
+  if (τ >= pl.tFull && τ < pl.tFull + 0.9) {
+    const u = (τ - pl.tFull) / 0.9;
+    ctx.globalAlpha = 1 - u; T('10！', LX + 330, TOP - 130 - 30 * u, 80, GOLD); ctx.globalAlpha = 1;
+  }
+  for (const x of pl.bl) { const p = pos(x, τ); if (p) drawBlock(p[0], p[1], x.c); }
+  T('十のくらい', LX, 1700, 46, SUB);
+  T('一のくらい', RX, 1700, 46, SUB);
+  if (τ >= pl.tDone) {
+    ctx.globalAlpha = Math.min(1, (τ - pl.tDone) / 0.3);
+    T('1', LX, 1810, 130, INK); T(String(a + b - 10), RX, 1810, 130, INK);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function frame(now) {
+  if (running) {
+    τ = reduce ? pl.tDone + 1 : now / 1000 - tStart;
+    if (τ > pl.tDone + 1) running = false;
+  }
+  updateText();
+  draw();
+  requestAnimationFrame(frame);
+}
+resize(); setProblem(8, 5); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

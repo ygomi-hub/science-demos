@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8+5はどう考える？ 10の箱で見るくり上がり</title>
+<style>
+/*
+VOICE: さんすうノート。やさしく、1手ずつ
+IDEA: 「10集まると箱が1つ」。箱がいっぱいになった瞬間が、くり上がり
+PICTURE: 上に10の箱（5×2マス）、その下にバラのブロックとさくらんぼ、下に十のくらい・一のくらい
+COLOUR and TYPE: 方眼ノートの白、青と橙のブロック、太い数字
+LAYOUT: 問い → キャンバス → ボタン2つ → 式と説明
+*/
+:root{--bg:#fbf7ef;--panel:#fffdf8;--ink:#2a2622;--sub:#6f665c;--line:#e4dccd;--blue:#3b7ddd;--org:#f08c1a;--gold:#e0a800}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;overflow-x:clip}
+main{max-width:600px;margin:0 auto;padding:16px 12px 32px}
+h1{font-size:clamp(22px,5.4vw,30px);line-height:1.25;margin:4px 0 6px;text-wrap:balance}
+.nw{display:inline-block}
+.hint{color:#b25e00;margin:0 0 10px;font-size:15px;font-weight:bold}
+.fig{position:relative;width:100%;aspect-ratio:480/520;background:var(--panel);border-radius:12px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line)}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.ctrl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin:12px 0}
+button{min-height:52px;padding:0 16px;font:inherit;font-size:17px;font-weight:bold;border-radius:12px;cursor:pointer;white-space:nowrap}
+#next{background:var(--org);color:#fff;border:0}
+#change{background:#fff;color:var(--ink);border:2px solid var(--line)}
+button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.card{background:#fff;border-radius:12px;padding:12px 14px;box-shadow:inset 0 0 0 1px var(--line)}
+.eq{font-size:clamp(20px,5vw,26px);font-weight:bold;margin:0 0 6px;font-variant-numeric:tabular-nums;line-height:1.5}
+.eq .o{color:var(--org)}.eq .b{color:var(--blue)}.eq .g{color:#b07d00}
+.say{margin:0;font-size:16px;min-height:3.2em}
+.note{color:var(--sub);font-size:13px;margin:12px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1><span class="nw" id="q">8+5は</span><span class="nw">どう考える？</span></h1>
+<p class="hint">「10の箱」がいっぱいになる瞬間を見よう</p>
+<div class="fig"><canvas id="cv" role="img" aria-label="10の箱とブロックで、くり上がりのあるたし算を見せる図"></canvas></div>
+<div class="ctrl">
+  <button id="next">つぎへ ▶</button>
+  <button id="change">問題をかえる</button>
+</div>
+<div class="card">
+  <p class="eq" id="eq"></p>
+  <p class="say" id="say" aria-live="polite"></p>
+</div>
+<p class="note">※小1算数「くり上がりのあるたし算」。ここでは大きいほうの数を10の箱に入れ、小さいほうの数を分けるやり方（さくらんぼ計算）で見せています。小さいほうの数に足して10を作り、大きいほうを分けるやり方もあります。</p>
+</main>
+<script>
+{
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const W = 480, H = 520;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const C = { blue: '#3b7ddd', org: '#f08c1a', ink: '#2a2622', sub: '#6f665c', line: '#e4dccd', gold: '#e0a800' };
+
+// レイアウト
+const FX = 90, FY = 58, CELL = 60;          // 10の箱
+const LY = 228, LP = 50;                    // バラのブロックの列
+const CHT = 296, CHB = 350;                 // さくらんぼ（上の数・下の丸）
+const PY = 384, MY = 426, MC = 22;          // くらいの表
+const TENX = 147, ONEX = 333;
+
+function resize() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+}
+new ResizeObserver(resize).observe(cv);
+
+// ---- 状態 ----
+let a = 8, b = 5, step = 0, blocks = [], tStep = 0;
+const k = () => 10 - a, rest = () => b - k();
+
+const cellPos = i => ({ x: FX + (i % 5) * CELL + CELL / 2, y: FY + ((i / 5) | 0) * CELL + CELL / 2 });
+function loosePos(j, s) {
+  if (s === 0) return { x: 240 + (j - (b - 1) / 2) * LP, y: LY };
+  const gap = 30, start = 240 - ((b - 1) * LP + gap) / 2;
+  return { x: start + j * LP + (j >= k() ? gap : 0), y: LY };
+}
+const miniPos = i => ({ x: TENX - 55 + (i % 5) * MC + MC / 2, y: MY + ((i / 5) | 0) * MC + MC / 2 });
+function onePos(m) {
+  const n = Math.min(rest(), 5);
+  return { x: ONEX - n * MC / 2 + (m % 5) * MC + MC / 2, y: MY + ((m / 5) | 0) * MC + MC / 2 };
+}
+
+function target(bl, s) {
+  if (bl.c === 'blue') {
+    if (s < 3) return { ...cellPos(bl.i), s: 48 };
+    return { ...miniPos(bl.i), s: 18 };
+  }
+  const j = bl.i;
+  if (s <= 1) return { ...loosePos(j, s), s: 44 };
+  if (j < k()) return s === 2 ? { ...cellPos(a + j), s: 48 } : { ...miniPos(a + j), s: 18 };
+  return s === 2 ? { ...loosePos(j, 1), s: 44 } : { ...onePos(j - k()), s: 18 };
+}
+
+function delayFor(bl, s) {
+  if (s === 2 && bl.c === 'org' && bl.i < k()) return 0.25 + bl.i * 0.4;
+  if (s === 3) {
+    const inBox = bl.c === 'blue' || bl.i < k();
+    return inBox ? 0.4 : 1.2;
+  }
+  return 0;
+}
+
+function setup(na, nb) {
+  a = na; b = nb; step = 0; blocks = [];
+  for (let i = 0; i < a; i++) blocks.push({ c: 'blue', i });
+  for (let j = 0; j < b; j++) blocks.push({ c: 'org', i: j });
+  for (const bl of blocks) { const t = target(bl, 0); Object.assign(bl, { x: t.x, y: t.y, s: t.s, tx: t.x, ty: t.y, ts: t.s, at: 0 }); }
+  tStep = performance.now() / 1000;
+  document.getElementById('q').textContent = `${a}+${b}は`;
+  updateText();
+}
+
+function go(s) {
+  step = s; tStep = performance.now() / 1000;
+  for (const bl of blocks) {
+    const t = target(bl, s);
+    bl.tx = t.x; bl.ty = t.y; bl.ts = t.s;
+    bl.at = tStep + (reduce ? 0 : delayFor(bl, s));
+  }
+  updateText();
+}
+
+function updateText() {
+  const K = k(), R = rest(), ans = a + b;
+  const A = `<span class="b">${a}</span>`, B = `<span class="o">${b}</span>`;
+  const parts = [`${A} + ${B} = ${step === 0 ? '？' : ''}`];
+  if (step >= 1) parts[0] += `${A} + <span class="o">${K}</span> + <span class="o">${R}</span>`;
+  if (step >= 2) parts.push(`= <span class="g">10</span> + <span class="o">${R}</span>`);
+  if (step >= 3) parts.push(`= <span class="g">${ans}</span>`);
+  document.getElementById('eq').innerHTML = parts.join(' ');
+  const say = [
+    `${a}は、あと何こで10になる？ 10の箱のあいているマスを数えよう。`,
+    `あいているマスは${K}こ。だから${b}を「${K}と${R}」に分ける（さくらんぼ計算）。`,
+    `${K}こを箱に入れると、箱がいっぱい。${a}+${K}で、ちょうど10。`,
+    `いっぱいの箱1つが、十のくらいの「1」。のこり${R}こが一のくらい。だから${ans}。`
+  ][step];
+  document.getElementById('say').textContent = say;
+  document.getElementById('next').textContent = step < 3 ? 'つぎへ ▶' : 'もう一度';
+}
+
+document.getElementById('next').addEventListener('click', () => {
+  if (step < 3) go(step + 1); else setup(a, b);
+});
+document.getElementById('change').addEventListener('click', () => {
+  const list = [];
+  for (let x = 2; x <= 9; x++) for (let y = 2; y <= x; y++) if (x + y > 10 && !(x === a && y === b)) list.push([x, y]);
+  const [x, y] = list[(Math.random() * list.length) | 0];
+  setup(x, y);
+});
+
+// ---- 描画 ----
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function text(t, x, y, size, color, align = 'center', weight = 'bold') {
+  ctx.font = `${weight} ${size}px "Hiragino Sans","Noto Sans JP",sans-serif`;
+  ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillText(t, x, y);
+}
+
+function drawBlock(bl) {
+  const s = bl.s, col = bl.c === 'blue' ? C.blue : C.org;
+  ctx.fillStyle = col; rr(bl.x - s / 2, bl.y - s / 2, s, s, s * 0.18); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.28)'; rr(bl.x - s / 2 + s * 0.12, bl.y - s / 2 + s * 0.1, s * 0.76, s * 0.22, s * 0.1); ctx.fill();
+}
+
+function frameFull() {
+  if (step !== 2) return false;
+  return blocks.every(bl => Math.hypot(bl.x - bl.tx, bl.y - bl.ty) < 2);
+}
+
+function draw(now) {
+  const t = now / 1000;
+  ctx.clearRect(0, 0, W, H);
+
+  // 10の箱
+  const fade = step === 3 ? 0.35 : 1;
+  ctx.globalAlpha = fade;
+  const inFrame = blocks.filter(bl => bl.y < FY + 2 * CELL + 4 && bl.y > FY - 4 && Math.abs(bl.x - bl.tx) < 2 && Math.abs(bl.y - bl.ty) < 2).length;
+  text('10の箱', FX, FY - 22, 17, C.ink, 'left');
+  if (step < 3) {
+    const empty = 10 - Math.min(10, inFrame);
+    text(empty > 0 ? `あと${empty}こで いっぱい` : 'いっぱい！ = 10', FX + 5 * CELL, FY - 22, 15, empty > 0 ? C.sub : '#b07d00', 'right');
+  }
+  ctx.strokeStyle = '#8a7a66'; ctx.lineWidth = 3;
+  rr(FX, FY, 5 * CELL, 2 * CELL, 8); ctx.stroke();
+  ctx.lineWidth = 1.5; ctx.strokeStyle = '#c9bca8';
+  for (let c = 1; c < 5; c++) { ctx.beginPath(); ctx.moveTo(FX + c * CELL, FY); ctx.lineTo(FX + c * CELL, FY + 2 * CELL); ctx.stroke(); }
+  ctx.beginPath(); ctx.moveTo(FX, FY + CELL); ctx.lineTo(FX + 5 * CELL, FY + CELL); ctx.stroke();
+  // あいているマスを点滅で示す
+  if (step === 1) {
+    const p = 0.35 + 0.25 * Math.sin(t * 5);
+    for (let i = a; i < 10; i++) { const q = cellPos(i); ctx.fillStyle = `rgba(240,140,26,${p})`; rr(q.x - 24, q.y - 24, 48, 48, 9); ctx.fill(); }
+  }
+  ctx.globalAlpha = 1;
+  if (frameFull()) {
+    const p = 0.5 + 0.5 * Math.sin((t - tStep) * 6);
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 5 + 3 * p; rr(FX - 4, FY - 4, 5 * CELL + 8, 2 * CELL + 8, 11); ctx.stroke();
+  }
+
+  // さくらんぼ
+  if (step >= 1 && step < 3) {
+    const K = k(), R = rest();
+    const lx = (loosePos(0, 1).x + loosePos(K - 1, 1).x) / 2;
+    const rx = (loosePos(K, 1).x + loosePos(b - 1, 1).x) / 2;
+    const mx = 240;
+    ctx.strokeStyle = '#7a9a3a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(mx, CHT + 14); ctx.lineTo(lx, CHB - 22); ctx.moveTo(mx, CHT + 14); ctx.lineTo(rx, CHB - 22); ctx.stroke();
+    text(String(b), mx, CHT, 26, C.org);
+    for (const [x, n, hi] of [[lx, K, true], [rx, R, false]]) {
+      ctx.fillStyle = hi ? '#ffe2bf' : '#fff'; ctx.strokeStyle = '#d0504a'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(x, CHB, 21, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      text(String(n), x, CHB + 1, 22, C.ink);
+    }
+    // グループのかっこ
+    if (step === 1) {
+      ctx.strokeStyle = C.org; ctx.lineWidth = 2;
+      for (const [j0, j1] of [[0, K - 1], [K, b - 1]]) {
+        const x0 = loosePos(j0, 1).x - 22, x1 = loosePos(j1, 1).x + 22;
+        ctx.beginPath(); ctx.moveTo(x0, LY + 30); ctx.lineTo(x0, LY + 36); ctx.lineTo(x1, LY + 36); ctx.lineTo(x1, LY + 30); ctx.stroke();
+      }
+    }
+  }
+
+  // くらいの表
+  ctx.fillStyle = '#f6f0e4'; rr(56, PY, 182, 128, 10); ctx.fill(); rr(242, PY, 182, 128, 10); ctx.fill();
+  text('十のくらい', TENX, PY + 18, 15, C.sub);
+  text('一のくらい', ONEX, PY + 18, 15, C.sub);
+  if (step === 3) {
+    // 小さな箱のわく（箱1つ = 10）
+    const arrived = blocks.every(bl => Math.hypot(bl.x - bl.tx, bl.y - bl.ty) < 2);
+    ctx.strokeStyle = '#8a7a66'; ctx.lineWidth = 2; rr(TENX - 57, MY - 2, 5 * MC + 4, 2 * MC + 4, 5); ctx.stroke();
+    if (arrived) {
+      const p = Math.min(1, (t - tStep - 1.6) * 3);
+      if (p > 0) {
+        ctx.globalAlpha = Math.max(0, p);
+        text('1', TENX, PY + 108, 34, C.ink);
+        text(String(rest()), ONEX, PY + 108, 34, C.ink);
+        text('箱1つ', TENX + 70, PY + 108, 13, C.sub);
+        text(`${rest()}こ`, ONEX + 70, PY + 108, 13, C.sub);
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  for (const bl of blocks) drawBlock(bl);
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  const t = now / 1000;
+  for (const bl of blocks) {
+    if (t < bl.at) continue;
+    const f = reduce ? 1 : Math.min(1, dt * 7);
+    bl.x += (bl.tx - bl.x) * f; bl.y += (bl.ty - bl.y) * f; bl.s += (bl.ts - bl.s) * f;
+    if (Math.abs(bl.tx - bl.x) < 0.3) bl.x = bl.tx;
+    if (Math.abs(bl.ty - bl.y) < 0.3) bl.y = bl.ty;
+  }
+  draw(now);
+  requestAnimationFrame(frame);
+}
+resize(); setup(8, 5); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
