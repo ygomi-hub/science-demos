@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>空はなぜ青くて、夕焼けはなぜ赤い？</title>
+<style>
+/*
+VOICE: 理科室の実験ノート。やさしく、数字は正確に
+IDEA: 上は「見上げた空」、下は「横から見た地球と大気」。同じ太陽の高さで両方が変わる
+PICTURE: 上パネルで空と太陽の色、下パネルで赤・緑・青の光の粒が空気に散らばる様子
+COLOUR and TYPE: 夜の紺、白い文字、光の粒は赤・緑・青
+LAYOUT: 上に問い、中央にキャンバス、下にスライダーと式・メーター
+*/
+:root{color-scheme:dark;--bg:#0e1524;--panel:#151f33;--ink:#eef2f7;--sub:#a6b2c6;--warm:#ffcf5a;--r:#ff6a55;--g:#5fe07a;--b:#5aa8ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;overflow-x:clip}
+main{max-width:600px;margin:0 auto;padding:16px 12px 32px}
+h1{font-size:clamp(22px,5.4vw,30px);line-height:1.25;margin:4px 0 6px;text-wrap:balance}
+.nw{display:inline-block}
+.hint{color:var(--warm);margin:0 0 10px;font-size:15px}
+.fig{position:relative;width:100%;aspect-ratio:480/560;background:var(--panel);border-radius:12px;overflow:hidden;box-shadow:inset 0 0 0 1px #26324a}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.ctrl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;margin:12px 0}
+.ctrl label{display:block;font-size:15px}
+.ctrl label b{color:var(--warm);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:36px;accent-color:var(--warm)}
+button{min-height:48px;padding:0 14px;font:inherit;font-size:15px;border-radius:10px;border:1px solid var(--warm);background:#2a2410;color:var(--warm);cursor:pointer;white-space:nowrap}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.card{background:#141d30;border-radius:12px;padding:12px 14px;margin-top:8px}
+.eq{font-size:15px;margin:0 0 6px}
+.eq b{color:var(--warm);white-space:nowrap}
+.cap{font-size:14px;color:var(--sub);margin:10px 0 2px}
+.meter{display:grid;grid-template-columns:2.2em minmax(0,1fr) 4.2em;align-items:center;gap:8px;margin-top:6px;font-size:14px;white-space:nowrap}
+.bar{height:14px;background:#0b1220;border-radius:7px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:7px}
+.meter output{text-align:right;font-variant-numeric:tabular-nums}
+.note{color:var(--sub);font-size:13px;margin:12px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1><span class="nw">空はなぜ青くて、</span><span class="nw">夕焼けはなぜ赤い？</span></h1>
+<p class="hint">太陽を低くして、青い粒がどこで消えるか見よう</p>
+<div class="fig"><canvas id="cv"></canvas></div>
+<div class="ctrl">
+  <div>
+    <label for="sl">太陽の高さ：<b id="hv">60°</b></label>
+    <input id="sl" type="range" min="0" max="90" step="1" value="60">
+  </div>
+  <button id="play">▶ 夕方にする</button>
+</div>
+<div class="card">
+  <p class="eq">散らばりやすさ（赤を1とすると）：緑 (650÷550)<sup>4</sup> ≈ <b>2.0</b>、青 (650÷450)<sup>4</sup> ≈ <b>4.4</b></p>
+  <p class="eq" id="eq2"></p>
+  <p class="cap">太陽の光が、散らばらずに地上まで届く割合</p>
+  <div class="meter"><span style="color:var(--r)">赤</span><div class="bar"><i id="mr" style="background:var(--r)"></i></div><output id="or"></output></div>
+  <div class="meter"><span style="color:var(--g)">緑</span><div class="bar"><i id="mg" style="background:var(--g)"></i></div><output id="og"></output></div>
+  <div class="meter"><span style="color:var(--b)">青</span><div class="bar"><i id="mb" style="background:var(--b)"></i></div><output id="ob"></output></div>
+</div>
+<p class="note">※光を赤(650nm)・緑(550nm)・青(450nm)の3色で代表させた簡単なモデル。空気の粒に光がぶつかって散らばる「レイリー散乱」は、波長（光の波の長さ）の4乗に反比例します。空気の中を通る道のりは「大気路程（エアマス）」の近似式（Kasten-Young式）で計算。下の図の粒の数は、見やすいように実際より少なく散らしています。上の空の色は「太陽のほうを向いて見上げた空」で、ちりやもやの効果も少しだけ入れ、色は画面で見やすいように濃くしています。</p>
+</main>
+<script>
+{
+// ---- 物理モデル ----
+const TAU = [0.050, 0.099, 0.223];  // 赤・緑・青 のレイリー光学的厚さ（天頂、海面）
+const HAZE = 0.02;                   // ちり・もや（色によらない）
+const TOT = TAU.map(t => t + HAZE);
+const RAD = Math.PI / 180;
+const airmass = h => { h = Math.max(h, 0); return 1 / (Math.sin(h * RAD) + 0.50572 * Math.pow(h + 6.07995, -1.6364)); };
+
+// 太陽のほうを向いて高さaの空を見たときの明るさ（1回散乱、平行平板大気）
+function skyL(a, h) {
+  // 地球は丸いので、高い空の空気には太陽の光があまり弱まらずに届く。見上げる角度が大きいほど道のりを短めにする、ざっくりした近似
+  const ms = Math.min(airmass(h), 12 + 30 * Math.exp(-a / 6)), mv = airmass(a);
+  const th = Math.abs(a - h) * RAD;
+  const pR = 0.75 * (1 + Math.cos(th) ** 2);
+  const pH = 0.8;
+  const out = [0, 0, 0];
+  for (let c = 0; c < 3; c++) {
+    const T = TOT[c];
+    const g = Math.abs(ms - mv) < 1e-4 ? mv * T * Math.exp(-T * ms)
+      : mv * (Math.exp(-T * mv) - Math.exp(-T * ms)) / (ms - mv);
+    out[c] = g * (TAU[c] * pR + HAZE * pH) / T;
+  }
+  return out;
+}
+const gam = x => Math.round(255 * Math.pow(Math.min(1, Math.max(0, x)), 1 / 2.2));
+
+// ---- 描画準備 ----
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const W = 480, H = 560;
+const TOPH = 230;                       // 上パネルの高さ
+const HZ = 205;                         // 上パネルの地平線のy
+const altY = a => HZ - 4 - a / 90 * 181;
+// 下パネル（横から見た図）
+const OY = TOPH + 260, OX = 330, RE = 520, HA = 70;
+const CX = OX, CY = OY + RE;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function resize() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+}
+new ResizeObserver(resize).observe(cv);
+
+// ---- 状態 ----
+const sl = document.getElementById('sl'), playBtn = document.getElementById('play');
+let h = 60, playing = false;
+let refExp = 0;
+{ // 昼(60°)の空の明るさを基準に露出を決める
+  let m = 0; for (let a = 10; a <= 90; a += 5) m = Math.max(m, ...skyL(a, 60));
+  refExp = 1.0 / m;
+}
+
+function setH(v) {
+  h = v; sl.value = Math.round(v);
+  document.getElementById('hv').textContent = Math.round(v) + '°';
+  const m = airmass(v);
+  document.getElementById('eq2').innerHTML =
+    `空気の中を通る道のり：太陽が真上のときの <b>${m < 10 ? m.toFixed(1) : Math.round(m)} 倍</b>`;
+  const ids = [['mr', 'or'], ['mg', 'og'], ['mb', 'ob']];
+  for (let c = 0; c < 3; c++) {
+    const t = Math.exp(-TOT[c] * m) * 100;
+    document.getElementById(ids[c][0]).style.width = t + '%';
+    document.getElementById(ids[c][1]).textContent = t >= 10 ? Math.round(t) + '%' : t >= 0.1 ? t.toFixed(1) + '%' : '0.1%未満';
+  }
+}
+sl.addEventListener('input', () => { playing = false; playBtn.textContent = '▶ 夕方にする'; setH(+sl.value); });
+playBtn.addEventListener('click', () => {
+  if (playing) { playing = false; playBtn.textContent = '▶ 夕方にする'; return; }
+  if (h < 1) setH(70);
+  playing = true; playBtn.textContent = '■ とめる';
+});
+
+// ---- 上パネル：見上げた空 ----
+function drawSky() {
+  // 露出：太陽が低くなると暗くなるが、見えなくならない程度に自動で明るくする
+  let m = 0; for (let a = 2; a <= 90; a += 4) m = Math.max(m, ...skyL(a, h));
+  const exp = Math.min(1.0 / m, refExp * 2.5);
+  const step = 3;
+  for (let y = 0; y < HZ; y += step) {
+    const a = (HZ - y) / 185 * 90;
+    const L = skyL(Math.max(a, 0.3), h).map(v => 1 - Math.exp(-v * exp * 1.3));
+    const mean = (L[0] + L[1] + L[2]) / 3;
+    const C = L.map(v => mean + (v - mean) * 1.7);   // 画面で見やすいよう彩度を上げる
+    ctx.fillStyle = `rgb(${gam(C[0])},${gam(C[1])},${gam(C[2])})`;
+    ctx.fillRect(0, y, W, step + 1);
+  }
+  // 太陽
+  const ms = airmass(h);
+  const T = TOT.map(t => Math.exp(-t * ms));
+  const mx = Math.max(...T);
+  const sc = T.map(t => gam(t / mx));
+  const sy = altY(h), sx = 240;
+  // 太陽のまわりの輝き。低いときは横に広く、太陽と同じ色で
+  const low = Math.max(0, 1 - h / 20);
+  ctx.globalCompositeOperation = low > 0.3 ? 'source-over' : 'lighter';
+  ctx.save(); ctx.translate(sx, sy); ctx.scale(1 + 0.8 * low, 1);
+  const gr = 60 + 15 * low;
+  const gl = ctx.createRadialGradient(0, 0, 6, 0, 0, gr);
+  gl.addColorStop(0, `rgba(${sc[0]},${sc[1]},${sc[2]},${0.6 + 0.1 * low})`);
+  gl.addColorStop(0.5, `rgba(${sc[0]},${sc[1]},${sc[2]},${0.2 + 0.15 * low})`);
+  gl.addColorStop(1, `rgba(${sc[0]},${sc[1]},${sc[2]},0)`);
+  ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(0, 0, gr, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = `rgb(${Math.min(255, sc[0] + 30)},${Math.min(255, sc[1] + 60)},${Math.min(255, sc[2] + 40)})`;
+  ctx.beginPath(); ctx.arc(sx, sy, 13, 0, Math.PI * 2); ctx.fill();
+  // 地面（町のシルエット）
+  ctx.fillStyle = '#0b0f17';
+  ctx.beginPath(); ctx.moveTo(0, TOPH);
+  const bld = [[0, 8], [30, 16], [55, 6], [90, 12], [120, 20], [150, 6], [200, 3], [290, 3], [320, 14], [350, 6], [400, 14], [440, 8], [480, 8]];
+  for (const [x, hh] of bld) { ctx.lineTo(x, HZ - hh); }
+  ctx.lineTo(W, HZ - 8); ctx.lineTo(W, TOPH); ctx.closePath(); ctx.fill();
+  ctx.fillRect(0, HZ - 4, W, TOPH - HZ + 4);
+  // ラベル
+  label('見上げた空（太陽のほうを見る）', 12, 24);
+}
+function label(t, x, y) {
+  ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'left';
+  ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.strokeText(t, x, y);
+  ctx.fillStyle = '#fff'; ctx.fillText(t, x, y);
+}
+
+// ---- 下パネル：横から見た地球と大気、光の粒 ----
+const COLS = ['#ff6a55', '#5fe07a', '#5aa8ff'];
+const VIS = 0.6;          // 粒の散らばり具合を見やすく弱める係数（色の比は本物どおり）
+let dots = [], spawnAcc = 0;
+
+function geom() {
+  const dx = -Math.cos(h * RAD), dy = -Math.sin(h * RAD);   // 観測者→太陽の向き
+  // |O + s d - C| = RE + HA を解く
+  const ox = OX - CX, oy = OY - CY, R2 = (RE + HA) ** 2;
+  const b = ox * dx + oy * dy, c = ox * ox + oy * oy - R2;
+  const s = -b + Math.sqrt(b * b - c);
+  return { dx, dy, s, ex: OX + s * dx, ey: OY + s * dy };
+}
+
+function drawSide(dt) {
+  const y0 = TOPH;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, y0, W, H - y0); ctx.clip();
+  ctx.fillStyle = '#070b14'; ctx.fillRect(0, y0, W, H - y0);
+  // 大気
+  ctx.fillStyle = 'rgba(90,150,255,0.16)';
+  ctx.beginPath(); ctx.arc(CX, CY, RE + HA, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(140,180,255,0.35)'; ctx.setLineDash([4, 6]); ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(CX, CY, RE + HA, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+  // 地球
+  ctx.fillStyle = '#1d3b2c';
+  ctx.beginPath(); ctx.arc(CX, CY, RE, 0, Math.PI * 2); ctx.fill();
+
+  const G = geom();
+  // 太陽と光の道すじ
+  const far = 60;
+  let sx = G.ex + G.dx * far, sy = G.ey + G.dy * far;
+  sx = Math.max(16, sx); sy = Math.max(y0 + 18, sy);
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 14; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(OX, OY); ctx.stroke();
+  ctx.fillStyle = '#ffe9a8';
+  ctx.beginPath(); ctx.arc(sx, sy, 13, 0, Math.PI * 2); ctx.fill();
+
+  // 粒
+  const len = Math.hypot(OX - G.ex, OY - G.ey);
+  const m = airmass(h);
+  const ux = (OX - G.ex) / len, uy = (OY - G.ey) / len;
+  if (!reduce) {
+    spawnAcc += dt * 40;
+    while (spawnAcc >= 1) {
+      spawnAcc--;
+      dots.push({ c: (Math.random() * 3) | 0, s: 0, off: (Math.random() - 0.5) * 10, free: false, x: 0, y: 0, vx: 0, vy: 0, life: 1 });
+    }
+  }
+  const sp = 150;
+  const next = [];
+  for (const d of dots) {
+    if (!d.free) {
+      const ds = sp * dt;
+      // 道のり len の間に合計 VIS×τ×m の確率で散らばる
+      const k = VIS * TOT[d.c] * m / len;
+      if (Math.random() < 1 - Math.exp(-k * ds)) {
+        const a = Math.random() * Math.PI * 2;
+        d.free = true; d.vx = Math.cos(a) * 110; d.vy = Math.sin(a) * 110;
+        d.x = G.ex + ux * d.s - uy * d.off; d.y = G.ey + uy * d.s + ux * d.off;
+      } else {
+        d.s += ds;
+        if (d.s >= len) continue; // 観測者に届いた
+      }
+    }
+    if (d.free) { d.x += d.vx * dt; d.y += d.vy * dt; d.life -= dt * 0.9; if (d.life <= 0) continue; }
+    next.push(d);
+  }
+  dots = next;
+  for (const d of dots) {
+    let x, y, r = 3.4;
+    if (d.free) { x = d.x; y = d.y; r = 2.8; ctx.globalAlpha = Math.max(0, d.life); }
+    else { x = G.ex + ux * d.s - uy * d.off; y = G.ey + uy * d.s + ux * d.off; }
+    ctx.fillStyle = COLS[d.c];
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // 観測者
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(OX, OY - 22, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(OX, OY - 16); ctx.lineTo(OX, OY - 6);
+  ctx.moveTo(OX, OY - 6); ctx.lineTo(OX - 4, OY); ctx.moveTo(OX, OY - 6); ctx.lineTo(OX + 4, OY);
+  ctx.moveTo(OX - 6, OY - 13); ctx.lineTo(OX + 6, OY - 13); ctx.stroke();
+  ctx.font = '13px sans-serif'; ctx.fillStyle = '#a6b2c6'; ctx.textAlign = 'center';
+  ctx.fillText('あなた', OX, OY + 18);
+  ctx.textAlign = 'left';
+  ctx.fillText('地球', 20, H - 14);
+  ctx.fillStyle = '#8fb4ff'; ctx.fillText('空気の層（実際よりずっと厚く描いています）', 20, y0 + 44);
+  label('横から見た図：光の粒が空気にぶつかる', 12, y0 + 24);
+  ctx.restore();
+  // 区切り線
+  ctx.fillStyle = '#26324a'; ctx.fillRect(0, TOPH - 1, W, 2);
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (playing) {
+    const nh = h - dt * 70 / 8;
+    if (nh <= 0) { setH(0); playing = false; playBtn.textContent = '▶ もう一度'; } else setH(nh);
+  }
+  ctx.clearRect(0, 0, W, H);
+  drawSky();
+  drawSide(dt);
+  requestAnimationFrame(frame);
+}
+resize(); setH(60); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>牛乳を入れた水で、小さな夕焼けをつくろう</title>
+<style>
+/*
+VOICE: 理科室の実験ノート。やさしく、数字は正確に
+IDEA: 水槽の中に「空」と「夕焼け」を同時につくる
+PICTURE: 横からライトを当てた水槽。横から見た光の色と、向こう側の白い紙に届く色
+COLOUR and TYPE: 夜の紺、白い文字、ライトの暖色
+LAYOUT: 上に問い、中央に水槽、下にスライダーと色見本・メーター
+*/
+:root{color-scheme:dark;--bg:#0e1524;--panel:#151f33;--ink:#eef2f7;--sub:#a6b2c6;--warm:#ffcf5a;--r:#ff6a55;--g:#5fe07a;--b:#5aa8ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;overflow-x:clip}
+main{max-width:600px;margin:0 auto;padding:16px 12px 32px}
+h1{font-size:clamp(22px,5.4vw,30px);line-height:1.25;margin:4px 0 6px;text-wrap:balance}
+.nw{display:inline-block}
+.hint{color:var(--warm);margin:0 0 10px;font-size:15px}
+.fig{position:relative;width:100%;aspect-ratio:480/330;background:var(--panel);border-radius:12px;overflow:hidden;box-shadow:inset 0 0 0 1px #26324a}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.ctrl{margin:12px 0}
+.ctrl label{display:block;font-size:15px}
+.ctrl label b{color:var(--warm);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:36px;accent-color:var(--warm)}
+input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.sw{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.sw div{background:#141d30;border-radius:12px;padding:10px;text-align:center;font-size:14px}
+.sw i{display:block;height:44px;border-radius:8px;margin:6px 0 4px;box-shadow:inset 0 0 0 1px #ffffff22}
+.sw small{color:var(--sub)}
+.card{background:#141d30;border-radius:12px;padding:12px 14px}
+.eq{font-size:15px;margin:0 0 4px}
+.eq b{color:var(--warm)}
+.meter{display:grid;grid-template-columns:2.2em minmax(0,1fr) 4.2em;align-items:center;gap:8px;margin-top:6px;font-size:14px;white-space:nowrap}
+.bar{height:14px;background:#0b1220;border-radius:7px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:7px}
+.meter output{text-align:right;font-variant-numeric:tabular-nums}
+.note{color:var(--sub);font-size:13px;margin:12px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1><span class="nw">牛乳を入れた水で、</span><span class="nw">小さな夕焼けをつくろう</span></h1>
+<p class="hint">牛乳を増やして、横から見た色と、向こうの紙に届く色をくらべよう</p>
+<div class="fig"><canvas id="cv"></canvas></div>
+<div class="ctrl">
+  <label for="sl">牛乳の量：<b id="nv">8滴</b>（水1リットルあたり）</label>
+  <input id="sl" type="range" min="0" max="30" step="1" value="8">
+</div>
+<div class="sw">
+  <div>横から見た色<i id="s1"></i><small>＝空の色</small></div>
+  <div>向こう側に届いた色<i id="s2"></i><small id="s2t">＝夕日の色</small></div>
+</div>
+<div class="card">
+  <p class="eq">ライトの光が、散らばらずに向こう側まで届く割合</p>
+  <div class="meter"><span style="color:var(--r)">赤</span><div class="bar"><i id="mr" style="background:var(--r)"></i></div><output id="or"></output></div>
+  <div class="meter"><span style="color:var(--g)">緑</span><div class="bar"><i id="mg" style="background:var(--g)"></i></div><output id="og"></output></div>
+  <div class="meter"><span style="color:var(--b)">青</span><div class="bar"><i id="mb" style="background:var(--b)"></i></div><output id="ob"></output></div>
+</div>
+<p class="note">※牛乳に含まれるたんぱく質や脂肪の微粒子が、空気の分子と似た働きをして光を散乱させます。このデモは光を赤・緑・青の3色で代表させた簡単なモデルで、青い光ほど散乱されやすくしています。本物の牛乳は粒の大きさがそろっていないため、横から見た色は空ほど青くならず、うっすら青白い程度です。また、実際に牛乳を入れすぎると全体が白く濁って黄色っぽく見え、このデモの多い側のような濃いオレンジにはなりません。滴の数と色の関係は目安です。</p>
+</main>
+<script>
+{
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const W = 480, H = 330;
+// 水槽とライト
+const TX0 = 100, TX1 = 390, TY0 = 95, TY1 = 245, BY = 170, BW = 16;
+const LEN = TX1 - TX0;
+const SCR = 440;   // 白い紙のx
+// 色ごとの散らばりやすさ：青ほど強い成分＋色によらない成分
+const WC = [650, 550, 450].map(l => (650 / l) ** 4 + 0.6);
+const K = 2.0e-4;
+const EXP_SIDE = 115;
+const gam = x => Math.round(255 * Math.pow(Math.min(1, Math.max(0, x)), 1 / 2.2));
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function resize() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+}
+new ResizeObserver(resize).observe(cv);
+
+let n = 8, parts = [];
+function makeParts() {
+  const want = n * 14;
+  while (parts.length < want) parts.push({ x: TX0 + 4 + Math.random() * (LEN - 8), y: TY0 + 14 + Math.random() * (TY1 - TY0 - 18), p: Math.random() * 6.28 });
+  parts.length = want;
+}
+const beta = c => n * K * WC[c];
+const rgbStr = a => `rgb(${gam(a[0])},${gam(a[1])},${gam(a[2])})`;
+
+function update() {
+  document.getElementById('nv').textContent = n + '滴';
+  // 横から見た色（入口近く）：散らばる量 ∝ β
+  const side = [0, 1, 2].map(beta);
+  const sm = Math.max(...side);
+  document.getElementById('s1').style.background = n === 0 ? '#1a2234' : rgbStr(side.map(v => v / sm));
+  // 向こう側に届く割合
+  const tr = [0, 1, 2].map(c => Math.exp(-beta(c) * LEN));
+  const tm = Math.max(...tr);
+  document.getElementById('s2').style.background = rgbStr(tr.map(v => v / tm));
+  document.getElementById('s2t').textContent = n === 0 ? 'ライトの色そのまま' : `＝夕日の色（明るさ ${Math.round(tm * 100)}%）`;
+  const ids = [['mr', 'or'], ['mg', 'og'], ['mb', 'ob']];
+  for (let c = 0; c < 3; c++) {
+    const t = tr[c] * 100;
+    document.getElementById(ids[c][0]).style.width = t + '%';
+    document.getElementById(ids[c][1]).textContent = t >= 10 ? Math.round(t) + '%' : t >= 0.1 ? t.toFixed(1) + '%' : '0.1%未満';
+  }
+  makeParts();
+  buildBeam();
+}
+// 光の筋を別キャンバスに描く（1列ずつ色を塗り、上下をぼかす）
+const BH = Math.round(BW * 4.4);
+const beamCv = document.createElement('canvas'); beamCv.width = LEN; beamCv.height = BH;
+const bctx = beamCv.getContext('2d');
+function buildBeam() {
+  bctx.globalCompositeOperation = 'source-over';
+  bctx.clearRect(0, 0, LEN, BH);
+  for (let x = 0; x < LEN; x++) {
+    const col = [0, 1, 2].map(c => { const b = beta(c); return 1 - Math.exp(-EXP_SIDE * b * Math.exp(-b * x)); });
+    bctx.fillStyle = rgbStr(col);
+    bctx.fillRect(x, 0, 1, BH);
+  }
+  const g = bctx.createLinearGradient(0, 0, 0, BH);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.3, 'rgba(0,0,0,0.55)');
+  g.addColorStop(0.5, 'rgba(0,0,0,1)'); g.addColorStop(0.7, 'rgba(0,0,0,0.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  bctx.globalCompositeOperation = 'destination-in';
+  bctx.fillStyle = g; bctx.fillRect(0, 0, LEN, BH);
+}
+const sl = document.getElementById('sl');
+sl.addEventListener('input', () => { n = +sl.value; update(); });
+
+function eye(x, y, txt, ax, ay) {
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(x, y, 13, 7, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(txt, x, y - 14);
+  // 視線の矢印
+  ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+  ctx.beginPath(); ctx.moveTo(x + (ax - x) * 0.18, y + (ay - y) * 0.18); ctx.lineTo(ax, ay); ctx.stroke(); ctx.setLineDash([]);
+}
+
+let t0 = 0;
+function frame(now) {
+  const t = now / 1000;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#0a0f1a'; ctx.fillRect(0, 0, W, H);
+
+  // ライト
+  ctx.fillStyle = '#3a4258';
+  ctx.beginPath(); ctx.roundRect(20, BY - 14, 46, 28, 5); ctx.fill();
+  ctx.fillStyle = '#4b546d'; ctx.fillRect(62, BY - 20, 14, 40);
+  ctx.fillStyle = '#fff6dd'; ctx.fillRect(74, BY - BW, 4, BW * 2);
+  ctx.font = '13px sans-serif'; ctx.fillStyle = '#a6b2c6'; ctx.textAlign = 'center';
+  ctx.fillText('ライト', 46, BY + 34);
+
+  // ライト〜水槽の間の光（空気中なのでほぼ見えない）
+  ctx.fillStyle = 'rgba(255,246,221,0.10)';
+  ctx.fillRect(78, BY - BW, TX0 - 78, BW * 2);
+
+  // 水
+  const milk = Math.min(0.22, n * 0.007);
+  ctx.fillStyle = `rgba(${150 + 80 * milk * 4},${190 + 40 * milk * 4},230,${0.10 + milk})`;
+  ctx.fillRect(TX0, TY0 + 10, LEN, TY1 - TY0 - 10);
+
+  // 水槽の中の光の筋：位置xで横に散らばる光 ∝ β e^{-βx}
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.drawImage(beamCv, TX0, BY - BH / 2, LEN, BH);
+  ctx.globalCompositeOperation = 'source-over';
+
+  // 牛乳の粒
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  for (const p of parts) {
+    const dx = reduce ? 0 : Math.sin(t * 0.7 + p.p) * 2, dy = reduce ? 0 : Math.cos(t * 0.5 + p.p) * 2;
+    ctx.fillRect(p.x + dx, p.y + dy, 1.6, 1.6);
+  }
+
+  // 水槽の枠
+  ctx.strokeStyle = '#cfd8e6'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(TX0, TY0); ctx.lineTo(TX0, TY1); ctx.lineTo(TX1, TY1); ctx.lineTo(TX1, TY0); ctx.stroke();
+  ctx.strokeStyle = 'rgba(200,220,255,0.5)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(TX0, TY0 + 10); ctx.lineTo(TX1, TY0 + 10); ctx.stroke();
+
+  // 水槽〜紙の間と、紙に当たった光
+  const tr = [0, 1, 2].map(c => Math.exp(-beta(c) * LEN));
+  const ts = `${gam(tr[0])},${gam(tr[1])},${gam(tr[2])}`;
+  ctx.fillStyle = `rgba(${ts},0.12)`;
+  ctx.fillRect(TX1, BY - BW, SCR - TX1, BW * 2);
+  ctx.fillStyle = '#d9dde6';
+  ctx.fillRect(SCR, TY0 + 5, 10, TY1 - TY0 - 10);
+  ctx.globalCompositeOperation = 'lighter';
+  const sg = ctx.createRadialGradient(SCR, BY, 2, SCR, BY, 34);
+  sg.addColorStop(0, `rgba(${ts},1)`); sg.addColorStop(1, `rgba(${ts},0)`);
+  ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(SCR, BY, 34, 0, Math.PI * 2); ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = `rgb(${ts})`; ctx.fillRect(SCR, BY - BW, 10, BW * 2);
+  ctx.font = '13px sans-serif'; ctx.fillStyle = '#a6b2c6'; ctx.textAlign = 'center';
+  ctx.fillText('白い紙', SCR + 5, TY1 + 20);
+
+  // 目
+  eye(170, 45, '横から見る', 170, BY - BW * 1.6);
+  eye(445, 45, '紙を見る', SCR + 2, TY0 + 4);
+
+  ctx.font = '13px sans-serif'; ctx.fillStyle = '#a6b2c6'; ctx.textAlign = 'center';
+  ctx.fillText('水槽（水＋牛乳）', (TX0 + TX1) / 2, TY1 + 20);
+  ctx.textAlign = 'left';
+  ctx.fillText('入口に近いほど青白く、出口に近いほどオレンジ', 20, H - 18);
+
+  requestAnimationFrame(frame);
+}
+resize(); update(); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
