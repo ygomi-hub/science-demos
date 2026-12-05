@@ -176,7 +176,7 @@ function drawSky() {
   ctx.lineTo(W, HZ - 8); ctx.lineTo(W, TOPH); ctx.closePath(); ctx.fill();
   ctx.fillRect(0, HZ - 4, W, TOPH - HZ + 4);
   // ラベル
-  label('見上げた空（太陽のほうを見る）', 12, 24);
+  label('見上げた空', 12, 24);
 }
 function label(t, x, y) {
   ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'left';
