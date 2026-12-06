@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>クラスに同じ誕生日の人がいる確率</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 12px;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif;
+    background: #eef2f5; color: #22303c;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .wrap { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 1.15rem; margin: 4px 0 6px; line-height: 1.4; }
+  .guide {
+    background: #fff0c7; border-radius: 8px; padding: 8px 10px;
+    font-size: 0.92rem; margin-bottom: 10px;
+  }
+  .card {
+    background: #fff; border-radius: 12px; padding: 10px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 10px;
+  }
+  .modes { display: flex; gap: 6px; margin-bottom: 10px; }
+  .modes button {
+    flex: 1; padding: 9px 4px; font-size: 0.92rem; border-radius: 8px;
+    border: 2px solid #ccc; background: #fff; color: #555; cursor: pointer;
+    font-family: inherit;
+  }
+  .modes button.on-any { border-color: #e2336b; background: #fde3ec; color: #a81d4d; font-weight: bold; }
+  .modes button.on-me  { border-color: #0e9488; background: #dcf3f0; color: #0b6b62; font-weight: bold; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .slider-box { flex: 1 1 200px; }
+  .slider-box label { font-size: 0.95rem; }
+  .slider-box b { font-size: 1.3rem; }
+  input[type=range] { width: 100%; height: 28px; accent-color: #2d3640; }
+  #go {
+    flex: 0 0 auto; padding: 12px 18px; font-size: 1rem; font-weight: bold;
+    border: none; border-radius: 10px; background: #2d3640; color: #fff;
+    cursor: pointer; font-family: inherit; touch-action: manipulation;
+    user-select: none; -webkit-user-select: none;
+  }
+  #go:disabled { background: #9aa3ad; }
+  .hint { font-size: 0.78rem; color: #777; margin-top: 4px; }
+  canvas { display: block; width: 100%; }
+  #result { font-size: 1rem; font-weight: bold; min-height: 1.5em; margin: 6px 0 2px; }
+  .stats { font-size: 0.9rem; line-height: 1.6; }
+  .stats .big { font-size: 1.1rem; font-weight: bold; }
+  .formula {
+    font-size: 0.85rem; line-height: 1.6; background: #f1f4f6;
+    border-radius: 8px; padding: 8px 10px; margin-top: 8px; overflow-wrap: break-word;
+  }
+  .pairs { font-size: 0.92rem; margin-top: 6px; }
+  .legend { font-size: 0.8rem; color: #555; margin-top: 4px; line-height: 1.6; }
+  .mebox {
+    display: none; margin-top: 10px; padding: 8px 10px; border-radius: 8px;
+    background: #dcf3f0; font-size: 0.95rem;
+  }
+  .mebox select { font-size: 1rem; padding: 4px 6px; border-radius: 6px; border: 1px solid #8fd0c7; font-family: inherit; }
+  body.gif .guide, body.gif h1, body.gif .card:not(.calcard), body.gif #result, body.gif #legend { display: none; }
+  body.gif .calcard { box-shadow: none; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; margin-right: 3px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>クラスに同じ誕生日の人がいる確率は？</h1>
+  <div class="guide">何回か押して、赤いマスがどれくらい出るか見てみよう</div>
+
+  <div class="card">
+    <div class="modes">
+      <button id="modeAny">誰かと誰かが同じ</button>
+      <button id="modeMe">自分と同じ人がいる</button>
+    </div>
+    <div class="row">
+      <div class="slider-box">
+        <label>クラスの人数：<b id="nLabel">35</b> 人</label>
+        <input type="range" id="n" min="2" max="60" value="35">
+      </div>
+      <button id="go">クラスを作る</button>
+    </div>
+    <div class="hint">ボタン長押しで100クラスまとめて作る</div>
+    <div id="meBox" class="mebox">
+      あなたの誕生日：
+      <select id="meMonth"></select>
+      <select id="meDay"></select>
+      <div class="hint">カレンダーのマスをタップしても選べる</div>
+    </div>
+  </div>
+
+  <div class="card calcard">
+    <canvas id="cal"></canvas>
+    <div id="result"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <div class="card">
+    <div class="stats" id="stats"></div>
+    <div class="pairs" id="pairs"></div>
+  </div>
+
+  <div class="card">
+    <canvas id="chart"></canvas>
+    <div class="formula" id="formula"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ---- 定数 ----
+  const MONTH_DAYS = [31,29,31,30,31,30,31,31,30,31,30,31]; // 2月29日（うるう日）も含む
+  const DAYS = 365;   // 計算式で使う日数（うるう日は近似で無視）
+  const CELLS = 366;  // カレンダーのマス数
+  const COL_ANY = '#e2336b', COL_ME = '#0e9488';
+  const dayToMD = [];
+  for (let m = 0; m < 12; m++) for (let d = 1; d <= MONTH_DAYS[m]; d++) dayToMD.push([m, d]);
+  const mdToDay = (m, d) => { let s = 0; for (let i = 0; i < m; i++) s += MONTH_DAYS[i]; return s + d - 1; };
+
+  // ---- 理論値 ----
+  function pAny(n) { let q = 1; for (let k = 0; k < n; k++) q *= (DAYS - k) / DAYS; return 1 - q; }
+  function pMe(n)  { return 1 - Math.pow((DAYS - 1) / DAYS, n - 1); }
+  // 2月29日生まれ：4年（1461日）に1回なので 1人あたり 1/1461
+  function pMeLeap(n) { return 1 - Math.pow(1460 / 1461, n - 1); }
+  const LEAP = mdToDay(1, 29);
+  const fMe = () => (mode === 'me' && myDay === LEAP) ? pMeLeap : pMe;
+  const normalDays = [];
+  for (let i = 0; i < CELLS; i++) if (i !== LEAP) normalDays.push(i);
+  // ふつうの日：重み4、2月29日：重み1（4年に1回）
+  function randDay() {
+    const r = Math.floor(Math.random() * 1461);
+    return r < 1460 ? normalDays[r >> 2] : LEAP;
+  }
+  const pct = (p, d = 1) => (p * 100).toFixed(d) + '%';
+
+  // ---- 状態 ----
+  let mode = 'any';        // 'any' | 'me'
+  let n = 35;
+  let births = [];         // births[i] = 0..364、i=0 は「あなた」
+  let counts = new Array(CELLS).fill(0);
+  let shown = 0;           // アニメ中に表示する人数
+  let made = 0, hits = 0;
+  let busy = false;
+  let myDay = -1;          // あなたの誕生日（-1 = おまかせ：毎回ランダム）
+
+  // ---- DOM ----
+  const $ = id => document.getElementById(id);
+  const cal = $('cal'), chart = $('chart');
+  const cctx = cal.getContext('2d'), gctx = chart.getContext('2d');
+
+  // ---- レイアウト ----
+  let calW = 0, cell = 0, labelW = 0, headH = 0;
+  function sizeCanvas(cv, w, h) {
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    cv.style.height = h + 'px';
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function layout() {
+    calW = cal.parentElement.clientWidth - 20;
+    labelW = calW < 420 ? 24 : 30;
+    cell = (calW - labelW) / 31;
+    headH = Math.max(12, cell * 0.9);
+    sizeCanvas(cal, calW, headH + cell * 12 + 2);
+    const chW = chart.parentElement.clientWidth - 20;
+    sizeCanvas(chart, chW, Math.min(260, Math.max(180, chW * 0.55)));
+    drawCal(); drawChart();
+  }
+
+  // ---- クラスを作る ----
+  function makeClass() {
+    births = Array.from({ length: n }, randDay);
+    appear = [];
+    if (mode === 'me' && myDay >= 0) births[0] = myDay;
+    counts = new Array(CELLS).fill(0);
+    births.forEach(b => counts[b]++);
+  }
+  function isHit() {
+    if (mode === 'any') return counts.some(c => c >= 2);
+    return counts[births[0]] >= 2;
+  }
+  function findPair() {
+    // 誰かと誰か：最初に見つかったかぶり / 自分：あなたと同じ人
+    const seen = new Map();
+    if (mode === 'me') {
+      const j = births.findIndex((b, i) => i > 0 && b === births[0]);
+      return j > 0 ? [0, j, births[0]] : null;
+    }
+    for (let i = 0; i < births.length; i++) {
+      if (seen.has(births[i])) return [seen.get(births[i]), i, births[i]];
+      seen.set(births[i], i);
+    }
+    return null;
+  }
+  const mdText = day => { const [m, d] = dayToMD[day]; return `${m + 1}月${d}日`; };
+  const who = i => (mode === 'me' && i === 0) ? 'あなた' : `${i + 1}番`;
+
+  function finishOne() {
+    made++; const h = isHit(); if (h) hits++;
+    const p = findPair();
+    const r = $('result');
+    if (h && p) {
+      r.style.color = mode === 'any' ? COL_ANY : COL_ME;
+      r.textContent = `かぶった！ ${who(p[0])}と${who(p[1])}が ${mdText(p[2])}`;
+    } else {
+      r.style.color = '#555';
+      r.textContent = mode === 'me' ? 'あなたと同じ誕生日の人はいなかった' : 'かぶらなかった';
+    }
+    updateText();
+  }
+
+  // ---- 当たり演出 ----
+  let bursts = [];   // {day, t0, strong}
+  function cellCenter(day) {
+    const [m, d] = dayToMD[day];
+    return [labelW + (d - 0.5) * cell, headH + (m + 0.5) * cell];
+  }
+  function drawEffects(now) {
+    const ctx = cctx;
+    bursts = bursts.filter(b => now - b.t0 < 650);
+    for (const b of bursts) {
+      if (now < b.t0) continue;
+      const k = (now - b.t0) / 650, [cx, cy] = cellCenter(b.day);
+      const col = b.strong ? (mode === 'me' ? COL_ME : COL_ANY) : '#f09bb8';
+      ctx.save(); ctx.globalAlpha = 1 - k;
+      ctx.strokeStyle = col; ctx.lineWidth = b.strong ? 3 : 1.5;
+      ctx.beginPath(); ctx.arc(cx, cy, cell * (0.5 + k * (b.strong ? 2.6 : 1.2)), 0, Math.PI * 2); ctx.stroke();
+      if (b.strong) {
+        ctx.fillStyle = '#f5b700';
+        for (let i = 0; i < 8; i++) {
+          const a = i * Math.PI / 4 + 0.3, r = cell * (0.8 + k * 3);
+          ctx.beginPath(); ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, Math.max(2, cell * 0.22) * (1 - k * 0.5), 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+  let anim = null;   // {t0, dur}
+  const POP = 220;   // 点が着地するまでの時間(ms)
+  let appear = [];   // appear[i]：i番目の人が現れた時刻
+  function loop(now) {
+    if (anim) {
+      const prev = shown;
+      shown = Math.min(n, Math.ceil(n * (now - anim.t0) / anim.dur));
+      for (let i = prev; i < shown; i++) {
+        appear[i] = now;
+        // i 番目の人が、すでに誰かいる日に落ちたら演出
+        let before = 0; for (let j = 0; j < i; j++) if (births[j] === births[i]) before++;
+        if (before >= 1) {
+          const strong = mode === 'any' || births[i] === births[0];
+          bursts.push({ day: births[i], t0: now + POP, strong });  // 着地してからはじける
+        }
+      }
+      if (shown >= n) {
+        anim = null; busy = false; $('go').disabled = false;
+        finishOne();
+      }
+    }
+    drawCal(); drawEffects(now);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  function runSingle() {
+    makeClass(); shown = 0; busy = true; $('go').disabled = true;
+    bursts = []; appear = [];
+    anim = { t0: performance.now(), dur: 1500 };
+  }
+  function runBatch(times) {
+    busy = true; $('go').disabled = true; bursts = [];
+    let k = 0;
+    const tick = () => {
+      makeClass(); shown = n; finishOne(); drawCal();
+      if (++k < times) setTimeout(tick, 25);
+      else { busy = false; $('go').disabled = false; }
+    };
+    tick();
+  }
+
+  // ---- カレンダー描画 ----
+  function drawCal() {
+    const ctx = cctx;
+    ctx.clearRect(0, 0, calW, headH + cell * 12 + 2);
+    ctx.textBaseline = 'middle';
+    // 日の見出し
+    ctx.fillStyle = '#888'; ctx.textAlign = 'center';
+    ctx.font = `${Math.max(8, Math.min(11, cell * 0.8))}px sans-serif`;
+    [1, 5, 10, 15, 20, 25, 31].forEach(d => ctx.fillText(d, labelW + (d - 0.5) * cell, headH / 2));
+    // 月ラベル
+    ctx.textAlign = 'right';
+    ctx.font = `${Math.max(9, Math.min(12, cell * 0.85))}px sans-serif`;
+    for (let m = 0; m < 12; m++) ctx.fillText(`${m + 1}月`, labelW - 3, headH + (m + 0.5) * cell);
+
+    // この時点までの人数で数える
+    // cnt：表示中の人数、cntS：着地し終えた人数（色は着地してから変える）
+    const now = performance.now();
+    const cnt = new Array(CELLS).fill(0), cntS = new Array(CELLS).fill(0);
+    const rank = new Array(shown);
+    for (let i = 0; i < shown; i++) {
+      rank[i] = cnt[births[i]]++;
+      if (now - (appear[i] ?? -1e9) >= POP) cntS[births[i]]++;
+    }
+    const youDay = mode !== 'me' ? -1 : (shown > 0 ? births[0] : myDay);
+    const g = 0.8;
+
+    // マスの色
+    for (let m = 0; m < 12; m++) {
+      for (let d = 1; d <= 31; d++) {
+        const x = labelW + (d - 1) * cell, y = headH + m * cell;
+        if (d > MONTH_DAYS[m]) { ctx.fillStyle = '#eee'; ctx.fillRect(x + g/2, y + g/2, cell - g, cell - g); continue; }
+        const day = mdToDay(m, d), c = cntS[day];
+        let bg = day === LEAP ? '#e3e7eb' : '#edf0f3';
+        if (c >= 2) {
+          if (mode === 'any') bg = COL_ANY;
+          else bg = (day === youDay) ? COL_ME : '#f7c3d4'; // 自分モード：ほかの人どうしは薄く
+        } else if (day === youDay) bg = '#c4ebe5';
+        ctx.fillStyle = bg;
+        ctx.fillRect(x + g/2, y + g/2, cell - g, cell - g);
+        if (day === youDay) {
+          ctx.strokeStyle = COL_ME; ctx.lineWidth = 2;
+          ctx.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
+        }
+      }
+    }
+
+    // 1人1つの点。同じ日に2人以上いれば、点を並べる（数字にはしない）
+    const OFF = { 1: [[0, 0]], 2: [[-1, 0], [1, 0]], 3: [[-1, 0.8], [1, 0.8], [0, -0.9]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]] };
+    for (let i = 0; i < shown; i++) {
+      const day = births[i], [cx, cy] = cellCenter(day);
+      const tot = Math.min(4, cnt[day]), k = Math.min(rank[i], 3);
+      const r0 = tot === 1 ? Math.max(1.6, cell * 0.22) : Math.max(1.4, cell * 0.15);
+      const sp = cell * 0.2;
+      const [ox, oy] = OFF[tot][k];
+      const age = now - (appear[i] ?? -1e9);
+      const pop = age < POP ? 1 + 1.5 * (1 - age / POP) : 1;   // 落ちてきた直後は大きく
+      const strong = cntS[day] >= 2 && (mode === 'any' || day === youDay);
+      ctx.fillStyle = strong ? '#fff' : (cntS[day] >= 2 ? '#a81d4d' : '#444');
+      ctx.beginPath(); ctx.arc(cx + ox * sp, cy + oy * sp, r0 * pop, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // ---- グラフ描画 ----
+  function drawChart() {
+    const ctx = gctx;
+    const W = chart.width / (window.devicePixelRatio || 1), H = chart.height / (window.devicePixelRatio || 1);
+    ctx.clearRect(0, 0, W, H);
+    const L = 38, R = 10, T = 22, B = 30;
+    const pw = W - L - R, ph = H - T - B;
+    const X = k => L + (k - 2) / 58 * pw, Y = p => T + (1 - p) * ph;
+
+    ctx.font = '11px sans-serif'; ctx.textBaseline = 'middle';
+    // 目盛り
+    ctx.strokeStyle = '#e5e5e5'; ctx.fillStyle = '#888'; ctx.lineWidth = 1; ctx.textAlign = 'right';
+    [0, 0.25, 0.5, 0.75, 1].forEach(p => {
+      ctx.beginPath(); ctx.moveTo(L, Y(p)); ctx.lineTo(W - R, Y(p)); ctx.stroke();
+      ctx.fillText((p * 100) + '%', L - 4, Y(p));
+    });
+    ctx.textAlign = 'center';
+    [2, 10, 20, 30, 40, 50, 60].forEach(k => ctx.fillText(k, X(k), H - B + 12));
+    ctx.fillText('人数', L + pw / 2, H - 6);
+    // 50%線
+    ctx.setLineDash([4, 3]); ctx.strokeStyle = '#bbb';
+    ctx.beginPath(); ctx.moveTo(L, Y(0.5)); ctx.lineTo(W - R, Y(0.5)); ctx.stroke(); ctx.setLineDash([]);
+
+    // 曲線
+    const curve = (f, col, active) => {
+      ctx.strokeStyle = col; ctx.lineWidth = active ? 3 : 1.5; ctx.globalAlpha = active ? 1 : 0.45;
+      ctx.beginPath();
+      for (let k = 2; k <= 60; k++) { const x = X(k), y = Y(f(k)); k === 2 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+      ctx.stroke(); ctx.globalAlpha = 1;
+    };
+    curve(fMe(), COL_ME, mode === 'me');
+    curve(pAny, COL_ANY, mode === 'any');
+
+    // 凡例
+    ctx.textAlign = 'left'; ctx.font = '11px sans-serif';
+    ctx.fillStyle = COL_ANY; ctx.fillRect(L + 4, 6, 10, 3); ctx.fillText('誰かと誰か', L + 18, 8);
+    ctx.fillStyle = COL_ME; ctx.fillRect(L + 92, 6, 10, 3); ctx.fillText('自分と同じ', L + 106, 8);
+
+    // 現在の人数
+    ctx.strokeStyle = '#999'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(X(n), T); ctx.lineTo(X(n), T + ph); ctx.stroke();
+    const f = mode === 'any' ? pAny : fMe(), col = mode === 'any' ? COL_ANY : COL_ME;
+    const px = X(n), py = Y(f(n));
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
+    // 実測
+    if (made > 0) {
+      const ey = Y(hits / made);
+      ctx.strokeStyle = '#22303c'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(px - 6, ey - 6); ctx.lineTo(px + 6, ey + 6); ctx.moveTo(px + 6, ey - 6); ctx.lineTo(px - 6, ey + 6); ctx.stroke();
+    }
+    ctx.fillStyle = col; ctx.font = 'bold 12px sans-serif';
+    const lab = `${n}人：${pct(f(n))}`;
+    ctx.textAlign = px > W - 90 ? 'right' : 'left';
+    ctx.fillText(lab, px + (px > W - 90 ? -8 : 8), Math.max(T + 8, py - 12));
+  }
+
+  // ---- テキスト ----
+  function updateText() {
+    const f = mode === 'any' ? pAny : fMe();
+    const col = mode === 'any' ? COL_ANY : COL_ME;
+    $('stats').innerHTML =
+      `作ったクラス：<span class="big">${made}</span>　` +
+      `かぶったクラス：<span class="big" style="color:${col}">${hits}</span>` +
+      (made ? `（${pct(hits / made)}）` : '') +
+      `<br>計算で出る確率：<span class="big" style="color:${col}">${pct(f(n))}</span>` +
+      `<span style="color:#777">　グラフの ● が計算、× が実験</span>`;
+
+    const pairs = n * (n - 1) / 2;
+    $('pairs').innerHTML = mode === 'any'
+      ? `比べる組み合わせ：<b>${n}人 → ${pairs}組</b>（誰と誰でもいい）`
+      : `比べる組み合わせ：<b>あなた × ほか${n - 1}人 → ${n - 1}組</b>（「誰かと誰か」なら${pairs}組）`;
+
+    if (mode === 'any') {
+      const tail = n <= 3 ? Array.from({ length: n }, (_, k) => 365 - k).join(' × ')
+                          : `365 × 364 × … × ${366 - n}`;
+      $('formula').innerHTML =
+        `全員ちがう確率 ＝ (${tail}) ÷ 365<sup>${n}</sup> ＝ ${pct(1 - pAny(n), 2)}<br>` +
+        `かぶる確率 ＝ 1 − 全員ちがう確率 ＝ <b style="color:${COL_ANY}">${pct(pAny(n), 2)}</b>`;
+    } else {
+      const leap = myDay === LEAP, fm = fMe();
+      $('formula').innerHTML =
+        (leap ? `2月29日は4年に1回。1人がこの日に生まれる確率 ＝ 1 ÷ 1461<br>` : '') +
+        `ほか${n - 1}人が全員あなたとちがう確率 ＝ ${leap ? '(1460 ÷ 1461)' : '(364 ÷ 365)'}<sup>${n - 1}</sup> ＝ ${pct(1 - fm(n), 2)}<br>` +
+        `あなたと同じ人がいる確率 ＝ 1 − 上の値 ＝ <b style="color:${COL_ME}">${pct(fm(n), 2)}</b>` +
+        (leap ? `<br>（ふつうの日なら ${pct(pMe(n), 2)}）` : '');
+    }
+    $('formula').innerHTML +=
+      `<div style="color:#777;font-size:0.78rem;margin-top:6px">` +
+      `実験では、2月29日はほかの日の4分の1の確率で生まれる設定。` +
+      `2月29日以外の計算は1年＝365日で近似（ずれは0.1%未満）。</div>`;
+
+    $('legend').innerHTML = mode === 'any'
+      ? `<span class="sw" style="background:${COL_ANY}"></span>誕生日がかぶった日（点の数が人数）`
+      : `<span class="sw" style="background:#c4ebe5;border:2px solid ${COL_ME}"></span>あなたの誕生日　` +
+        `<span class="sw" style="background:${COL_ME}"></span>あなたと同じ人がいた　` +
+        `<span class="sw" style="background:#f7c3d4"></span>ほかの人どうしのかぶり`;
+    drawChart();
+  }
+
+  function resetStats() {
+    made = 0; hits = 0; births = []; shown = 0; bursts = [];
+    $('result').textContent = '';
+    drawCal(); updateText();
+  }
+
+  function setMode(m) {
+    if (busy) return;
+    mode = m;
+    $('modeAny').className = m === 'any' ? 'on-any' : '';
+    $('modeMe').className  = m === 'me'  ? 'on-me'  : '';
+    $('meBox').style.display = m === 'me' ? 'block' : 'none';
+    resetStats();
+  }
+
+  // ---- あなたの誕生日 ----
+  const meMonth = $('meMonth'), meDay = $('meDay');
+  meMonth.innerHTML = '<option value="-1">おまかせ</option>' +
+    MONTH_DAYS.map((_, m) => `<option value="${m}">${m + 1}月</option>`).join('');
+  function fillDays(keep) {
+    const m = +meMonth.value;
+    if (m < 0) { meDay.style.display = 'none'; return; }
+    meDay.style.display = '';
+    meDay.innerHTML = Array.from({ length: MONTH_DAYS[m] }, (_, i) => `<option value="${i + 1}">${i + 1}日</option>`).join('');
+    meDay.value = Math.min(keep || 1, MONTH_DAYS[m]);
+  }
+  function setMyDay(day) {
+    if (busy) return;
+    myDay = day;
+    if (day < 0) { meMonth.value = -1; fillDays(); }
+    else { const [m, d] = dayToMD[day]; meMonth.value = m; fillDays(d); }
+    resetStats();
+  }
+  meMonth.onchange = () => {
+    const m = +meMonth.value;
+    if (m < 0) setMyDay(-1);
+    else setMyDay(mdToDay(m, Math.min(+meDay.value || 1, MONTH_DAYS[m])));
+  };
+  meDay.onchange = () => setMyDay(mdToDay(+meMonth.value, +meDay.value));
+  fillDays();
+
+  cal.addEventListener('click', e => {
+    if (mode !== 'me' || busy) return;
+    const r = cal.getBoundingClientRect();
+    const x = e.clientX - r.left - labelW, y = e.clientY - r.top - headH;
+    const d = Math.floor(x / cell) + 1, m = Math.floor(y / cell);
+    if (m < 0 || m > 11 || d < 1 || d > MONTH_DAYS[m]) return;
+    setMyDay(mdToDay(m, d));
+  });
+
+  // ---- イベント ----
+  $('modeAny').onclick = () => setMode('any');
+  $('modeMe').onclick  = () => setMode('me');
+  $('n').addEventListener('input', e => {
+    if (busy) { e.target.value = n; return; }
+    n = +e.target.value; $('nLabel').textContent = n; resetStats();
+  });
+
+  const go = $('go');
+  let pressTimer = null, longFired = false;
+  go.addEventListener('pointerdown', e => {
+    if (busy) return;
+    longFired = false;
+    pressTimer = setTimeout(() => { longFired = true; pressTimer = null; runBatch(100); }, 500);
+  });
+  const release = () => {
+    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; if (!longFired && !busy) runSingle(); }
+  };
+  go.addEventListener('pointerup', release);
+  go.addEventListener('pointerleave', () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } });
+  go.addEventListener('contextmenu', e => e.preventDefault());
+  go.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !busy) { e.preventDefault(); runSingle(); } });
+
+  window.addEventListener('resize', layout);
+
+  // ---- 録画用（?gif）：カレンダーだけ表示して自動でクラスを作り続ける ----
+  // 例：?gif  /  ?gif&mode=me&n=35&day=7-12
+  const qs = new URLSearchParams(location.search);
+  if (qs.has('gif')) {
+    document.body.classList.add('gif');
+    if (qs.get('n')) { n = Math.max(2, Math.min(60, +qs.get('n'))); $('n').value = n; $('nLabel').textContent = n; }
+    setMode(qs.get('mode') === 'me' ? 'me' : 'any');
+    if (qs.get('day')) { const [m, d] = qs.get('day').split('-').map(Number); if (m >= 1 && m <= 12 && d >= 1 && d <= MONTH_DAYS[m - 1]) setMyDay(mdToDay(m - 1, d)); }
+    layout();
+    setTimeout(runSingle, 400);
+    setInterval(() => { if (!busy) runSingle(); }, 3200);
+  } else {
+    setMode('any');
+    layout();
+  }
+})();
+</script>
+</body>
+</html>
