@@ -7,4 +7,5 @@
 - [8+5を一瞬で考える](addition_case/)
 - [夕焼けはなぜ赤い](sunset_sky/)
 - [牛乳で夕焼けを再現](sunset_milk/)
-- [クラスに同じ誕生日の人はいる？](/same_birthday/)
+- [クラスに同じ誕生日の人はいる？](same_birthday/)
+- [太陽系を本当のサイズで見ると？](solar_scale/)
