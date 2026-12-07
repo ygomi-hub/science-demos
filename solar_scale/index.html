@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>太陽系を本当の縮尺にすると？</title>
+<style>
+/*
+VOICE: 理科室の実験ノート。やさしく、数字は正確に
+IDEA: 教科書の図 → 大きさを本物に → 距離も本物に（太陽〜地球が画面に入るまで引いて公転）→ 海王星まで引く、の4段階
+PICTURE: 左に大きな太陽、右へ並ぶ惑星。引くと太陽も地球も点になり、空っぽの中を回る
+COLOUR and TYPE: 宇宙の紺、白い文字、太陽は黄色
+LAYOUT: 上に問い、中央にキャンバス、下にボタンと式
+URL に ?gif を付けると、キャンバスだけの録画用表示（キャンバスをタップで次へ）
+*/
+:root{color-scheme:dark;--bg:#0b1020;--panel:#060a16;--ink:#eef2f7;--sub:#a6b2c6;--warm:#ffcf5a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif;overflow-x:clip}
+main{max-width:600px;margin:0 auto;padding:16px 12px 32px}
+h1{font-size:clamp(22px,5.4vw,30px);line-height:1.25;margin:4px 0 6px;text-wrap:balance}
+.nw{display:inline-block}
+.hint{color:var(--warm);margin:0 0 10px;font-size:15px;min-height:1.6em}
+.fig{position:relative;width:100%;aspect-ratio:480/400;background:var(--panel);border-radius:12px;overflow:hidden;box-shadow:inset 0 0 0 1px #222c45}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.ctrl{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:12px 0}
+button{min-height:48px;padding:0 14px;font:inherit;font-size:15px;border-radius:10px;border:1px solid var(--warm);background:#2a2410;color:var(--warm);cursor:pointer;white-space:nowrap}
+button.sub{border-color:#5d6a85;background:#141b2c;color:var(--ink)}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.card{background:#121a2c;border-radius:12px;padding:12px 14px;margin-top:4px;min-height:5.2em}
+.card p{margin:0 0 6px;font-size:15px}
+.card p:last-child{margin-bottom:0}
+.card b{color:var(--warm);white-space:nowrap}
+.card .f{color:var(--sub);font-size:14px}
+.note{color:var(--sub);font-size:13px;margin:12px 0 0}
+body.gif main{padding:0;max-width:none}
+body.gif h1,body.gif .hint,body.gif .ctrl,body.gif .card,body.gif .note{display:none}
+body.gif .fig{border-radius:0;box-shadow:none}
+</style>
+</head>
+<body>
+<main>
+<h1><span class="nw">太陽系を</span><span class="nw">本当の縮尺にすると？</span></h1>
+<p class="hint" id="hint"></p>
+<div class="fig"><canvas id="cv"></canvas></div>
+<div class="ctrl">
+  <button id="go"></button>
+</div>
+<div class="card" id="card"></div>
+<p class="note">※大きさ・距離・公転の周期はNASAの惑星データから計算。太陽の直径は1,391,400km。3・4段階目は大きさと距離を同じ縮尺で描いていて、太陽は直径1ピクセルほど、地球はその109分の1で本当は見えません。場所がわかるように、惑星には点線の輪と小さな点を、太陽には淡い光をつけています。公転は、3段階目で地球の1年を10秒、4段階目で1秒に縮めています。軌道は円で近似しています。</p>
+</main>
+<script>
+{
+// ---- データ（NASA Planetary Fact Sheet） ----
+const SUN_D = 1391400;               // km
+const AU = 149.6e6;                  // km
+const P = [
+  { n: '水星', d: 4879,   a: 57.9e6,   T: 88.0,  c: '#b9b4ab', tb: [136, 4] },
+  { n: '金星', d: 12104,  a: 108.2e6,  T: 224.7, c: '#e9cc8f', tb: [168, 6] },
+  { n: '地球', d: 12756,  a: 149.6e6,  T: 365.2, c: '#4f92e6', tb: [200, 6.5] },
+  { n: '火星', d: 6792,   a: 228.0e6,  T: 687.0, c: '#d8663c', tb: [232, 5] },
+  { n: '木星', d: 142984, a: 778.5e6,  T: 4331,  c: '#d9a877', tb: [279, 19] },
+  { n: '土星', d: 120536, a: 1432.0e6, T: 10747, c: '#e3cf94', tb: [338, 15] },
+  { n: '天王星', d: 51118, a: 2867.0e6, T: 30589, c: '#94dbe2', tb: [393, 9] },
+  { n: '海王星', d: 49528, a: 4515.0e6, T: 59800, c: '#4f73e6', tb: [442, 9] },
+];
+const BALL = 22;                     // サッカーボール5号の直径 cm
+const toBall = km => km * (BALL / 100) / SUN_D; // km → 縮めたときの m
+
+// ---- 画面 ----
+const W = 480, H = 400, CY = 200;
+const SUN_R1 = 150, SUN_X1 = -40;    // 2段階目の太陽（半径px, 中心x）
+const AUPX = 125;                    // 3段階目：太陽〜地球の距離を何pxにするか
+const Z = AUPX / AU;                 // 3段階目の 1kmあたりのpx
+const AUPX4 = 190 / 30.4;            // 4段階目：海王星の軌道が入る縮尺
+const DPS3 = 36.52, DPS4 = 365.2;     // 1秒に何日進めるか（3段階目：1年=10秒、4段階目：1年=1秒）
+
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+function resize() {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+}
+new ResizeObserver(resize).observe(cv);
+
+const stars = Array.from({ length: 140 }, () => ({ x: Math.random() * W, y: Math.random() * H, b: 0.15 + Math.random() * 0.5 }));
+
+// ---- 状態 ----
+const goBtn = document.getElementById('go');
+const hintEl = document.getElementById('hint'), cardEl = document.getElementById('card');
+let stage = 0, tt = 1, days = 0;     // tt: 段階切り替えアニメの進み 0→1、days: 公転の経過日数
+const TRANS = [0, 1.6, 3.0, 3.0];
+
+const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
+const lerp = (a, b, t) => a + (b - a) * t;
+const llerp = (a, b, t) => Math.exp(lerp(Math.log(a), Math.log(b), t));
+const fmt = n => n.toLocaleString('ja-JP');
+
+function ui() {
+  const labels = ['▶ 大きさを本物にする', '▶ 距離も本物にする', '▶ 海王星まで引く', '↺ 最初から'];
+  goBtn.textContent = labels[stage];
+  const hints = [
+    '教科書でよく見る太陽系の図',
+    '大きさを本物の比率にした。地球はどこ？',
+    '太陽〜地球が入るまで引いた。点線の輪が惑星',
+    '海王星まで引いた。地球の軌道は真ん中の小さな輪',
+  ];
+  hintEl.textContent = hints[stage];
+  let h = '';
+  if (stage === 0) {
+    h = '<p>図鑑や教科書の図は、1ページに収まるように、大きさも距離もぎゅっと縮めてある。</p><p class="f">ボタンを押して、本物の比率に直してみよう。</p>';
+  } else if (stage === 1) {
+    h = `<p>太陽の直径 ${fmt(SUN_D)}km ÷ 地球の直径 ${fmt(12756)}km ≈ <b>109</b></p><p>地球は太陽の約109分の1。木星でも約10分の1。</p>`;
+  } else if (stage === 3) {
+    h = `<p>太陽から海王星まで ${fmt(4515e6)}km ÷ 太陽から地球まで ${fmt(AU)}km ≈ <b>30</b></p>`
+      + `<p>海王星は、地球の30倍も遠い。さっきの画面いっぱいの景色は、真ん中の小さな輪の中に入ってしまう。</p>`
+      + `<p class="f">太陽をサッカーボール（直径${BALL}cm）にすると、海王星は直径約8mmの大豆で、約${Math.round(toBall(4515e6))}m先を回っている。</p>`;
+  } else {
+    h = `<p>太陽から地球まで ${fmt(AU)}km ÷ 太陽の直径 ${fmt(SUN_D)}km ≈ <b>108</b></p>`
+      + `<p>太陽を108個並べて、やっと地球。この縮尺だと太陽も点になり、地球は見えないほど小さい。木星より外は画面の外。</p>`
+      + `<p class="f">太陽をサッカーボール（直径${BALL}cm）にすると、地球は直径約2mmのゴマつぶで、約${toBall(AU).toFixed(1)}m先を回っている。</p>`;
+  }
+  cardEl.innerHTML = h;
+}
+
+function advance() {
+  if (tt < 1) return;
+  if (stage < 3) { if (stage < 2) days = 0; stage++; tt = 0; }
+  else { stage = 0; tt = 1; days = 0; }
+  ui();
+}
+goBtn.addEventListener('click', advance);
+const GIF = new URLSearchParams(location.search).has('gif');
+if (GIF) { document.body.classList.add('gif'); cv.addEventListener('click', advance); }
+
+// ---- 描画 ----
+function drawSun(x, r, glow) {
+  const gr = Math.max(r * 1.35, glow);
+  const g = ctx.createRadialGradient(x, CY, 0, x, CY, gr);
+  g.addColorStop(0, 'rgba(255,220,120,0.45)'); g.addColorStop(0.55, 'rgba(255,170,60,0.16)'); g.addColorStop(1, 'rgba(255,150,40,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, CY, gr, 0, Math.PI * 2); ctx.fill();
+  const rr = Math.max(r, 0.9);
+  const g2 = ctx.createRadialGradient(x + rr * 0.2, CY - rr * 0.2, rr * 0.1, x, CY, rr);
+  g2.addColorStop(0, '#fff6c8'); g2.addColorStop(0.6, '#ffd24a'); g2.addColorStop(1, '#ff9a2a');
+  ctx.fillStyle = g2; ctx.beginPath(); ctx.arc(x, CY, rr, 0, Math.PI * 2); ctx.fill();
+}
+function drawPlanet(p, x, y, r, ringK, name, marker) {
+  const rr = Math.max(r, 0.8);
+  if (p.n === '土星' && r > 1.5) {   // 輪（後ろ側）
+    ctx.strokeStyle = 'rgba(227,207,148,0.55)'; ctx.lineWidth = Math.max(1, r * 0.3);
+    ctx.beginPath(); ctx.ellipse(x, y, rr * ringK, rr * ringK * 0.3, -0.25, Math.PI, Math.PI * 2); ctx.stroke();
+  }
+  ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2); ctx.fill();
+  if (p.n === '木星' && r > 6) {
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = 'rgba(150,90,50,0.45)';
+    ctx.fillRect(x - r, y - r * 0.35, 2 * r, r * 0.18); ctx.fillRect(x - r, y + r * 0.2, 2 * r, r * 0.16);
+    ctx.restore();
+  }
+  if (p.n === '土星' && r > 1.5) {   // 輪（手前側）
+    ctx.strokeStyle = 'rgba(227,207,148,0.85)'; ctx.lineWidth = Math.max(1, r * 0.3);
+    ctx.beginPath(); ctx.ellipse(x, y, rr * ringK, rr * ringK * 0.3, -0.25, 0, Math.PI); ctx.stroke();
+  }
+  if (marker > 0) {
+    ctx.globalAlpha = marker;
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+  if (name > 0) {
+    ctx.globalAlpha = name;
+    ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#dfe6f2';
+    ctx.fillText(p.n, x, y + Math.max(rr * (p.n === '土星' ? 1.2 : 1), 11) + 20);
+    ctx.globalAlpha = 1;
+  }
+}
+
+const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v;
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (tt < 1) tt = Math.min(1, tt + dt / TRANS[stage]);
+  const e1 = stage >= 1 ? (stage === 1 ? ease(tt) : 1) : 0;
+  const e2 = stage >= 2 ? (stage === 2 ? ease(tt) : 1) : 0;
+  const e3 = stage === 3 ? ease(tt) : 0;
+  const moving = (stage === 2 || stage === 3) && tt < 1;   // 切り替えアニメ中
+  if (stage === 2 && tt >= 1) days += dt * DPS3;
+  if (stage === 3) days += dt * lerp(DPS3, DPS4, e3);
+
+  ctx.fillStyle = '#060a16'; ctx.fillRect(0, 0, W, H);
+  for (const s of stars) { ctx.fillStyle = `rgba(255,255,255,${s.b})`; ctx.fillRect(s.x, s.y, 1.3, 1.3); }
+
+  // 3・4段階目の縮尺（太陽〜地球のpx）
+  const aupx = llerp(AUPX, AUPX4, e3);
+  const z = aupx / AU;
+  // 太陽：2段階目は左端に大きく、3段階目からは画面中央で点に
+  const sunR = e2 > 0 ? llerp(SUN_R1, SUN_D / 2 * z, e2) : lerp(110, SUN_R1, e1);
+  const sunX = e2 > 0 ? lerp(SUN_X1, W / 2, e2) : lerp(-30, SUN_X1, e1);
+
+  // 軌道（3段階目の終わりから）
+  if (e2 > 0.7) {
+    ctx.globalAlpha = (e2 - 0.7) / 0.3;
+    ctx.strokeStyle = 'rgba(140,160,200,0.35)'; ctx.lineWidth = 1;
+    for (const p of P) { const R = p.a * z; if (R < 400) { ctx.beginPath(); ctx.arc(sunX, CY, R, 0, Math.PI * 2); ctx.stroke(); } }
+    ctx.globalAlpha = 1;
+  }
+  drawSun(sunX, sunR, lerp(0, lerp(9, 5, e3), e2));
+
+  // 4段階目：地球の軌道を指す
+  if (e3 > 0.6) {
+    const a = (e3 - 0.6) / 0.4, R = AUPX4, k = Math.SQRT1_2;
+    ctx.globalAlpha = a; ctx.strokeStyle = 'rgba(223,230,242,0.7)'; ctx.lineWidth = 1;
+    const tx = 22, ty = H - 22;   // 左下のすみへ線を引いて名前を書く（惑星と重なりにくい）
+    ctx.beginPath(); ctx.moveTo(sunX - R * k, CY + R * k); ctx.lineTo(tx + 40, ty - 18); ctx.stroke();
+    ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#dfe6f2';
+    ctx.fillText('地球の軌道', tx, ty);
+    ctx.globalAlpha = 1;
+  }
+
+  const sunX1 = lerp(-30, SUN_X1, e1);
+  P.forEach((p, i) => {
+    const r1 = SUN_R1 * p.d / SUN_D;
+    const r = e2 > 0 ? llerp(r1, p.d / 2 * z, e2) : lerp(p.tb[1], r1, e1);
+    const d = e2 > 0 ? llerp(p.tb[0] - SUN_X1, p.a * z, e2) : p.tb[0] - sunX1;
+    const th = 2 * Math.PI * days / p.T;
+    const x = sunX + d * Math.cos(th), y = CY - d * Math.sin(th);
+    if (x < -40 || x > W + 40 || y < -40 || y > H + 40) return;
+    // 名前と輪：止まっているときだけ名前を出す。海王星まで引くときは、真ん中に詰まる内側の4つを先に消す
+    const roomy = stage === 3 && i < 4 ? clamp(1 - e3 * 3) : 1;
+    const name = (moving ? clamp(1 - tt * 5) + clamp((tt - 0.85) / 0.15) : 1) * roomy;
+    // 点線の輪：小さすぎて見えない惑星に。切り替え中も同じ決まりで
+    const marker = stage === 0 ? 0 : clamp((4 - r) / 2) * roomy;
+    drawPlanet(p, x, y, r, lerp(1.8, 2.3, e1), name, marker);
+  });
+  requestAnimationFrame(frame);
+}
+resize(); ui(); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
