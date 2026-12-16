@@ -11,4 +11,6 @@
 - [牛乳で夕焼けを再現](sunset_milk/)
 - [クラスに同じ誕生日の人はいる？](same_birthday/)
 - [太陽系を本当のサイズで見ると？](solar_scale/)
+- [単利と福利で利息はどう変わる？](compound_interest/)
+- [お年玉を毎年貯金するとどれだけ増える？](yearly_deposit/)
 
