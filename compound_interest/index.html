@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>お年玉を預けたら、何年で2倍になる？</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 12px;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif;
+    background: #e9efec; color: #1f2a26;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .wrap { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 1.15rem; margin: 4px 0 6px; line-height: 1.4; }
+  .guide { background: #fbe9e4; border-radius: 8px; padding: 8px 10px; font-size: 0.92rem; margin-bottom: 10px; }
+  .card { background: #fff; border-radius: 12px; padding: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 10px; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .slider-box { flex: 1 1 220px; }
+  .slider-box label { font-size: 0.95rem; }
+  .slider-box b { font-size: 1.3rem; }
+  input[type=range] { width: 100%; height: 28px; accent-color: #2e4a40; }
+  #go {
+    flex: 0 0 auto; padding: 12px 18px; font-size: 1rem; font-weight: bold;
+    border: none; border-radius: 10px; background: #2e4a40; color: #fff;
+    cursor: pointer; font-family: inherit; touch-action: manipulation;
+  }
+  #go:disabled { background: #9aa8a2; }
+  #go small { font-weight: normal; font-size: 0.75rem; }
+  #go, canvas { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+  #reset {
+    flex: 0 0 auto; padding: 10px 12px; font-size: 0.85rem; border-radius: 10px;
+    border: 1px solid #c6d0cb; background: #f5f8f6; color: #2f3d37; cursor: pointer; font-family: inherit;
+  }
+  canvas { cursor: pointer; }
+  .chips .lbl { font-size: 0.82rem; color: #5f6b66; align-self: center; }
+  .chips button.on { background: #2e4a40; color: #fff; border-color: #2e4a40; }
+  .btns { display: flex; gap: 6px; align-items: stretch; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .chips button {
+    padding: 5px 9px; font-size: 0.82rem; border-radius: 14px; border: 1px solid #c6d0cb;
+    background: #f5f8f6; color: #2f3d37; cursor: pointer; font-family: inherit;
+  }
+  canvas { display: block; width: 100%; }
+  .formula {
+    font-size: 0.88rem; line-height: 1.75; background: #f0f4f2;
+    border-radius: 8px; padding: 8px 10px; overflow-wrap: break-word;
+  }
+  .formula .s { color: #a87a10; font-weight: bold; }
+  .formula .c { color: #c23b22; font-weight: bold; }
+  .note { font-size: 0.78rem; color: #6c7773; margin-top: 6px; line-height: 1.6; }
+  body.gif { padding: 6px; }
+  body.gif h1, body.gif .guide, body.gif .ctrl, body.gif .fcard { display: none; }
+  body.gif .card { box-shadow: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>お年玉を預けたら、何年で2倍になる？</h1>
+  <div class="guide">金利を決めて、ボタンかグラフをクリックすると1年、長押しすると10年すすむ。赤い「利息の利息」がどうふえるか見てみよう</div>
+
+  <div class="card ctrl">
+    <div class="row">
+      <div class="slider-box">
+        <label>金利（1年あたり）：年 <b id="rLabel">0.5</b> %</label>
+        <input type="range" id="r" min="0.5" max="10" step="0.1" value="0.5">
+      </div>
+      <div class="btns">
+        <button id="go">1年すすめる<br><small>長押しで10年</small></button>
+        <button id="reset">最初から</button>
+      </div>
+    </div>
+    <div class="chips amt">
+      <span class="lbl">はじめに預ける：</span>
+      <button data-p="10000">1万円</button>
+      <button data-p="20000" class="on">2万円（小学生の平均くらい）</button>
+      <button data-p="30000">3万円（中学生の平均くらい）</button>
+    </div>
+    <div class="chips">
+      <button data-r="0.5">0.5%（いまの普通預金）</button>
+      <button data-r="3">3%（仮の数字）</button>
+      <button data-r="7">7%（仮の数字）</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <canvas id="cv"></canvas>
+  </div>
+
+  <div class="card fcard">
+    <div class="formula" id="formula"></div>
+    <div class="note">
+      お正月にもらうお年玉の平均は、小学生が約2.3万円、中学生が約3万円（学研教育総合研究所の2025年の調査）。<br>
+      0.5%は、2026年11月からのメガバンクの普通預金の金利（税引前）。実際の普通預金は、利息が年2回（2月と8月）つき、利息の約2割（20.315%）が税金として引かれる。ここでは1年に1回、税金なしで計算している。<br>
+      3%と7%は計算のための仮の数字。金利は銀行や時期によって変わる。
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  let P = 20000;              // はじめに預けるお金
+  const AGE0 = 10;            // 預けたときの年齢
+  const DUR = 8000;           // 早送りの長さ（ミリ秒）
+  const YMAX = 3.6;           // 縦軸の上限（元本の何倍か）
+  const C_BASE = '#7c8f98', C_INT = '#e2a72a', C_II = '#d4462a', INK = '#1f2a26', SUB = '#5f6b66';
+
+  let rate = 0.5;             // %
+  let n = 0;                  // 経過年数（小数）
+  let N = 1;                  // 早送りで進める年数
+  let anim = null;           // 録画用の自動再生
+  let target = 0;             // 手で進めたときの行き先（年）
+  let tw = null;              // {from, to, t0, dur}
+  let shownYear = -1;
+
+  const fmt = x => Math.round(x).toLocaleString('ja-JP');
+  const simple = k => P * (1 + rate / 100 * k);
+  const comp = k => P * Math.pow(1 + rate / 100, k);
+  const yDoubleS = () => Math.ceil(100 / rate - 1e-9);
+  const yDoubleC = () => Math.ceil(Math.log(2) / Math.log(1 + rate / 100) - 1e-9);
+  const horizon = () => Math.ceil(100 / rate * 1.12) + 1;
+  const ease = f => f * f * (3 - 2 * f);
+  // 年の途中は、前の年から次の年へなめらかにつなぐ（利息は1年ごとにつく）
+  const at = (fn, x) => { const k = Math.floor(x), f = ease(x - k); return fn(k) + (fn(k + 1) - fn(k)) * f; };
+
+  // ---- レイアウト ----
+  let W = 0, H = 0, narrow = false, isGif = false;
+  function layout() {
+    W = cv.parentElement.clientWidth - 20;
+    narrow = W < 480;
+    H = narrow ? Math.round(Math.min(W * 1.35, 560)) : 440;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    cv.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  function roundTop(x, y, w, h, r) {
+    r = Math.min(r, h, w / 2);
+    ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x, y + r);
+    ctx.arcTo(x, y, x + r, y, r); ctx.lineTo(x + w - r, y); ctx.arcTo(x + w, y, x + w, y + r, r);
+    ctx.lineTo(x + w, y + h); ctx.closePath();
+  }
+
+  // ---- 描画 ----
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    const top = narrow ? 84 : 74;
+    const bottom = H - (narrow ? 96 : 84);
+    const plotH = bottom - top;
+    const yOf = v => bottom - v / (YMAX * P) * plotH;
+
+    // 上：金利と年数
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = INK; ctx.textAlign = 'left';
+    ctx.font = `bold ${narrow ? 17 : 19}px sans-serif`;
+    ctx.fillText(`金利 年${rate}%`, 6, 28);
+    ctx.textAlign = 'right';
+    const k = Math.floor(n);
+    ctx.font = `bold ${narrow ? 30 : 34}px sans-serif`;
+    ctx.fillText(`${k}`, W - (narrow ? 46 : 52), 34);
+    ctx.font = `bold ${narrow ? 16 : 18}px sans-serif`;
+    ctx.fillText('年目', W - 6, 34);
+    if (!isGif) {
+      ctx.fillStyle = SUB; ctx.font = '12px sans-serif';
+      ctx.fillText(`${AGE0}歳で預けたら、いま${AGE0 + k}歳`, W - 6, 54);
+      ctx.textAlign = 'left';
+      ctx.fillText(`はじめに ${fmt(P)}円`, 6, 50);
+    }
+
+    // 2倍ライン
+    const y2 = yOf(2 * P);
+    ctx.strokeStyle = '#8a9590'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 5]);
+    ctx.beginPath(); ctx.moveTo(4, y2); ctx.lineTo(W - 4, y2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = SUB; ctx.font = `bold ${narrow ? 12 : 13}px sans-serif`; ctx.textAlign = 'left';
+    ctx.fillText(isGif || narrow ? '2倍' : `2倍（${fmt(2 * P)}円）`, 6, y2 - 5);
+    // 地面
+    ctx.strokeStyle = '#c9d2ce'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(4, bottom + 1); ctx.lineTo(W - 4, bottom + 1); ctx.stroke();
+
+    // 2本の柱
+    const colW = Math.min(W * 0.24, 130);
+    const xs = [W * 0.31, W * 0.69];
+    const vS = at(simple, n), vC = at(comp, n);
+    const intPart = vS - P;
+    const cols = [
+      { segs: [[P, C_BASE], [intPart, C_INT]], total: vS, name: '単利', sub: '利息は毎年とりだす', dbl: yDoubleS() },
+      { segs: [[P, C_BASE], [intPart, C_INT], [Math.max(0, vC - vS), C_II]], total: vC, name: '複利', sub: '利息もいっしょに預ける', dbl: yDoubleC() },
+    ];
+    cols.forEach((c, i) => {
+      const x = xs[i] - colW / 2;
+      let acc = 0;
+      c.segs.forEach(([v, col], j) => {
+        if (v <= 0) return;
+        const yA = yOf(acc), yB = yOf(acc + v);
+        ctx.fillStyle = col;
+        const isTop = j === c.segs.length - 1 || c.segs.slice(j + 1).every(s => s[0] <= 0.5);
+        if (isTop) { roundTop(x, yB, colW, yA - yB, 6); ctx.fill(); }
+        else ctx.fillRect(x, yB, colW, yA - yB);
+        acc += v;
+      });
+      const yt = yOf(c.total);
+      // 金額
+      if (!isGif) {
+        ctx.fillStyle = INK; ctx.font = `bold ${narrow ? 14 : 15}px sans-serif`; ctx.textAlign = 'center';
+        ctx.fillText(`${fmt(c.total)}円`, xs[i], yt - 8);
+      }
+      // 2倍になった年の旗
+      if (k >= c.dbl) {
+        const fy = y2 + 13;   // 2倍ラインをこえた場所に旗
+        const label = `${c.dbl}年で2倍`;
+        ctx.font = `bold ${narrow ? 14 : 16}px sans-serif`;
+        const tw = ctx.measureText(label).width + 16;
+        ctx.fillStyle = '#24372f';
+        ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 4;
+        roundTop(xs[i] - tw / 2, fy - 20, tw, 26, 7); ctx.fill(); ctx.shadowBlur = 0;
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+        ctx.fillText(label, xs[i], fy - 2);
+      }
+      // 名前
+      ctx.fillStyle = INK; ctx.textAlign = 'center';
+      ctx.font = `bold ${narrow ? 16 : 17}px sans-serif`;
+      ctx.fillText(c.name, xs[i], bottom + 22);
+      ctx.fillStyle = SUB; ctx.font = `${narrow ? 11 : 12}px sans-serif`;
+      ctx.fillText(c.sub, xs[i], bottom + 39);
+    });
+
+    // 凡例
+    const items = [['はじめのお金', C_BASE], ['利息', C_INT], ['利息の利息', C_II]];
+    ctx.font = `${narrow ? 12 : 13}px sans-serif`; ctx.textAlign = 'left';
+    const widths = items.map(([t]) => ctx.measureText(t).width + 26);
+    let lx = (W - widths.reduce((a, b) => a + b, 0)) / 2;
+    const ly = H - (narrow ? 22 : 18);
+    items.forEach(([t, col], i) => {
+      ctx.fillStyle = col; ctx.fillRect(lx, ly - 10, 12, 12);
+      ctx.fillStyle = INK; ctx.fillText(t, lx + 16, ly);
+      lx += widths[i];
+    });
+  }
+
+  // ---- 式 ----
+  function updateFormula() {
+    const k = Math.floor(n);
+    if (k === shownYear) return;
+    shownYear = k;
+    const r = rate / 100, m = (1 + r).toFixed(3).replace(/0+$/, '');
+    const s = simple(k), c = comp(k);
+    const rule = 72 / rate;
+    $('formula').innerHTML =
+      `<b>${k}年目</b>（${AGE0}歳で預けたら${AGE0 + k}歳）<br>` +
+      `単利：${fmt(P)} ＋ ${fmt(P)} × ${rate / 100} × ${k} ＝ <span class="s">${fmt(s)}円</span><br>` +
+      `複利：${fmt(P)} × ${m} × ${m} × …（${k}回）＝ <span class="c">${fmt(c)}円</span><br>` +
+      `<span style="color:#5f6b66">ちがい（利息の利息）：${fmt(c - s)}円</span><br>` +
+      `2倍になるまで：単利 ${yDoubleS()}年、複利 ${yDoubleC()}年<br>` +
+      `<span style="color:#5f6b66">72の法則：72 ÷ ${rate} ＝ 約${rule < 20 ? rule.toFixed(1) : Math.round(rule)}年で2倍（目安）</span>`;
+  }
+
+  // ---- アニメ ----
+  // 柱が画面に入りきる年まで（複利が元本の3.4倍まで）
+  const maxYear = () => Math.floor(Math.log(3.4) / Math.log(1 + rate / 100));
+  function loop(now) {
+    if (anim) {
+      const f = Math.min(1, (now - anim.t0) / DUR);
+      n = f * N;
+      if (f >= 1) { n = N; anim = null; if (gif) setTimeout(nextGif, 2800); }
+    } else if (tw) {
+      const f = Math.min(1, (now - tw.t0) / tw.dur);
+      n = tw.from + (tw.to - tw.from) * ease(f);
+      if (f >= 1) { n = tw.to; tw = null; }
+    }
+    updateFormula();
+    draw();
+    requestAnimationFrame(loop);
+  }
+  function updateButton() {
+    const done = target >= maxYear();
+    $('go').disabled = done;
+    $('go').innerHTML = done ? 'ここまで' : '1年すすめる<br><small>長押しで10年</small>';
+  }
+  function step(years) {
+    if (anim) return;
+    const to = Math.min(maxYear(), target + years);
+    if (to === target) return;
+    tw = { from: n, to, t0: performance.now(), dur: years >= 10 ? 900 : 450 };
+    target = to;
+    updateButton();
+  }
+  function reset() { n = 0; target = 0; tw = null; anim = null; N = horizon(); shownYear = -1; updateButton(); }
+  function start() { reset(); anim = { t0: performance.now() }; }
+
+  function setRate(r) {
+    if (anim) return;
+    rate = Math.round(r * 10) / 10;
+    $('r').value = rate; $('rLabel').textContent = rate;
+    reset();
+  }
+
+  $('r').addEventListener('input', e => {
+    if (anim) { e.target.value = rate; return; }
+    setRate(+e.target.value);
+  });
+  document.querySelectorAll('.chips button[data-r]').forEach(b => b.onclick = () => setRate(+b.dataset.r));
+  document.querySelectorAll('.chips button[data-p]').forEach(b => b.onclick = () => {
+    if (anim) return;
+    P = +b.dataset.p;
+    document.querySelectorAll('.chips button[data-p]').forEach(x => x.classList.toggle('on', x === b));
+    reset();
+  });
+  $('reset').onclick = reset;
+
+  // クリックで1年、長押し（0.45秒）で10年
+  function pressable(el) {
+    let timer = null, longDone = false;
+    el.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || el.disabled) return;
+      longDone = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => { longDone = true; step(10); }, 450);
+    });
+    const end = fire => () => {
+      if (timer === null) return;
+      clearTimeout(timer); timer = null;
+      if (fire && !longDone) step(1);
+    };
+    el.addEventListener('pointerup', end(true));
+    el.addEventListener('pointerleave', end(false));
+    el.addEventListener('pointercancel', end(false));
+    el.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  pressable($('go'));
+  pressable(cv);
+  window.addEventListener('resize', layout);
+
+  // ---- 録画用（?gif、?gif&r=0.5,7）：細かい数字を隠し、金利を順に切りかえてくり返す ----
+  const qs = new URLSearchParams(location.search);
+  const gif = qs.has('gif');
+  const gifRates = (qs.get('r') || (gif ? '0.5,7' : '0.5')).split(',').map(Number).filter(x => x >= 0.5 && x <= 10);
+  let gi = 0;
+  function nextGif() { setRate(gifRates[gi % gifRates.length]); gi++; setTimeout(start, 900); }
+  if (gif) { document.body.classList.add('gif'); isGif = true; }
+  setRate(gifRates[0] || 0.5);
+  layout();
+  requestAnimationFrame(loop);
+  if (gif) nextGif();
+})();
+</script>
+</body>
+</html>
