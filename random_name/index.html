@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>でたらめに文字を選んで、自分の名前ができる確率は？</title>
+<style>
+  :root{
+    --bg:#22303b; --bg2:#2c3d4a; --ink:#f1ece0; --sub:#9fb3bf;
+    --card:#f6f0dc; --cardEdge:#c9bf9f; --cardInk:#2a2a2a;
+    --match:#5dbb8a; --hit:#f2c14e; --warn:#e8846b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;}
+  .wrap{max-width:760px;margin:0 auto;padding:12px 14px 18px;display:flex;flex-direction:column;gap:10px;min-height:100%}
+  .hint{font-size:15px;line-height:1.5;color:var(--sub);text-align:center}
+  .hint b{color:var(--ink)}
+  .stage{position:relative;flex:1;min-height:260px;background:var(--bg2);border-radius:10px;
+    box-shadow:inset 0 0 0 2px rgba(255,255,255,.05)}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .count{text-align:center;font-size:20px;min-height:30px}
+  .count b{font-size:26px}
+  .hits{text-align:center;font-size:14px;color:var(--hit);min-height:20px}
+  .formula{text-align:center;font-size:16px;line-height:1.6;color:var(--sub)}
+  .formula b{color:var(--ink);font-size:19px}
+  .nw{display:inline-block;white-space:nowrap}
+  .controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center}
+  .ctl{display:flex;align-items:center;gap:8px;font-size:16px;white-space:nowrap}
+  .ctl output{display:inline-block;min-width:1.2em;text-align:right;font-size:22px;font-weight:bold}
+  input[type=range]{width:min(36vw,200px);accent-color:var(--hit)}
+  input[type=text]{font:inherit;font-size:18px;width:7.5em;padding:6px 10px;border-radius:8px;
+    border:2px solid var(--sub);background:var(--card);color:var(--cardInk)}
+  button{font:inherit;font-size:17px;padding:10px 18px;border-radius:999px;border:2px solid var(--hit);
+    background:transparent;color:var(--ink);cursor:pointer}
+  button:active,button.on{background:var(--hit);color:var(--bg)}
+  .msg{text-align:center;font-size:14px;color:var(--warn);min-height:20px}
+  body.clean .hint,body.clean .controls,body.clean .formula,body.clean .msg,body.clean .hits{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hint">文字数をえらんで、<b>くじを引こう</b>。<br>ならんだ文字が<b>自分の名前</b>になったら大当たり！</div>
+  <div class="stage"><canvas id="cv"></canvas></div>
+  <div class="count" id="count"></div>
+  <div class="hits" id="hits"></div>
+  <div class="formula" id="formula"></div>
+  <div class="controls">
+    <label class="ctl">名前 <input type="text" id="name" placeholder="例：そら" maxlength="8" autocomplete="off"></label>
+    <label class="ctl">文字数 <input type="range" id="len" min="1" max="6" value="2"> <output id="lenOut">2</output></label>
+  </div>
+  <div class="controls">
+    <button id="one">1回ひく</button>
+    <button id="auto">どんどんひく</button>
+    <button id="reset">リセット</button>
+  </div>
+  <div class="msg" id="msg"></div>
+</div>
+<script>
+(() => {
+  // 使う文字：清音（「を」を除く45文字）＋濁音20＋半濁音5＝70文字。1文字目だけ「ん」を除く69文字
+  const SEION = 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわん';
+  const DAKU  = 'がぎぐげござじずぜぞだぢづでどばびぶべぼ';
+  const HANDAKU = 'ぱぴぷぺぽ';
+  const ALL = [...SEION + DAKU + HANDAKU];          // 70
+  const FIRST = ALL.filter(c => c !== 'ん');       // 69
+  const SPEED = 200;                               // どんどんひく：1秒に200回
+
+  const params = new URLSearchParams(location.search);
+  const clean = params.has('clean');
+  if (clean) document.body.classList.add('clean');
+
+  const $ = id => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  const nameIn = $('name'), lenIn = $('len'), lenOut = $('lenOut');
+  const oneBtn = $('one'), autoBtn = $('auto'), resetBtn = $('reset');
+  const css = getComputedStyle(document.documentElement);
+  const C = k => css.getPropertyValue(k).trim();
+
+  let W = 0, H = 0;
+  let L = 2, target = null;        // target: 名前の文字の配列 or null
+  let cur = [], tries = 0, hits = [];
+  let rolling = null;              // {t0, final}
+  let auto = false, celebrate = 0, carry = 0, lastT = 0;
+  let sparks = [];
+
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const draw1 = n => Array.from({length:n}, (_, i) => pick(i === 0 ? FIRST : ALL));
+  const total = n => 69 * Math.pow(70, n - 1);
+  const fmt = x => x.toLocaleString('ja-JP');
+
+  function timeText(sec){
+    if (sec < 120) return `約${Math.round(sec)}秒`;
+    if (sec < 3600) return `約${Math.round(sec/60)}分`;
+    if (sec < 86400*2){ const h = Math.floor(sec/3600), m = Math.round((sec - h*3600)/600)*10;
+      return m ? `約${h}時間${m}分` : `約${h}時間`; }
+    const d = sec/86400;
+    if (d < 60) return `約${Math.round(d)}日`;
+    if (d < 365) return `約${Math.round(d/30.44)}か月`;
+    const y = d/365.25;
+    if (y < 100) return `約${Math.round(y)}年`;
+    const p = Math.pow(10, Math.floor(Math.log10(y)) - 1);
+    return `約${fmt(Math.round(y/p)*p)}年`;
+  }
+
+  function toHira(s){
+    return s.replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/\s/g,'');
+  }
+
+  function readName(){
+    const raw = toHira(nameIn.value);
+    $('msg').textContent = '';
+    if (!raw){ target = null; lenIn.disabled = false; return; }
+    const chars = [...raw];
+    const bad = chars.filter(c => !ALL.includes(c));
+    if (bad.length){
+      $('msg').textContent = `「${[...new Set(bad)].join('」「')}」はこのデモの70文字に入っていません（小さい「ゃ」や「ー」、「を」など）`;
+      target = null; lenIn.disabled = false; return;
+    }
+    if (chars[0] === 'ん'){ $('msg').textContent = '1文字目に「ん」はこないことにしています'; target = null; lenIn.disabled = false; return; }
+    if (chars.length > 6){ $('msg').textContent = '6文字までにしてください'; target = null; lenIn.disabled = false; return; }
+    target = chars; lenIn.disabled = true; setLen(chars.length);
+  }
+
+  function setLen(n){
+    L = n; lenIn.value = n; lenOut.textContent = n;
+    tries = 0; hits = []; cur = draw1(n).map(() => '？'); rolling = null; celebrate = 0;
+    updateText();
+  }
+
+  function updateText(){
+    const t = total(L);
+    const parts = [69, ...Array(L - 1).fill(70)].join(' × ');
+    $('formula').innerHTML =
+      `<span class="nw">ならび方は <b>${L === 1 ? '' : parts + ' ＝ '}${fmt(t)}通り</b></span><br>` +
+      `<span class="nw">当たりは ${fmt(t)}回に1回。</span><span class="nw">1秒に1回ひくと、平均 <b>${timeText(t)}</b></span>`;
+    $('count').innerHTML = `ひいた回数 <b>${fmt(tries)}</b>回` + (target ? `　大当たり <b>${hits.length}</b>回` : '');
+    $('hits').textContent = hits.length ? '大当たり：' + hits.slice(-4).map(h => fmt(h) + '回目').join('、') : (target ? '' : '名前を入れると、大当たりを自動で見つけます');
+  }
+
+  function isHit(a){ return target && a.length === target.length && a.every((c, i) => c === target[i]); }
+
+  function onResult(a){
+    tries++; cur = a;
+    if (isHit(a)){
+      hits.push(tries); celebrate = performance.now(); burst();
+      if (auto){ setAuto(false); if (clean) setTimeout(() => setAuto(true), 2600); }
+    }
+  }
+
+  function pullOne(){
+    if (auto || rolling) return;
+    rolling = {t0: performance.now(), final: draw1(L)};
+    celebrate = 0;
+  }
+
+  function setAuto(on){
+    auto = on; autoBtn.classList.toggle('on', on);
+    autoBtn.textContent = on ? 'とめる' : 'どんどんひく';
+    if (on){ rolling = null; celebrate = 0; carry = 0; }
+  }
+
+  function burst(){
+    const cols = [C('--hit'), C('--match'), C('--warn'), C('--ink')];
+    for (let i = 0; i < 70; i++){
+      const a = Math.random() * Math.PI * 2, v = 2 + Math.random() * 5;
+      sparks.push({x: W/2, y: H*0.45, vx: Math.cos(a)*v, vy: Math.sin(a)*v - 2, life: 1, c: pick(cols), r: 3 + Math.random()*4});
+    }
+  }
+
+  function resize(){
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    W = r.width; H = r.height; cv.width = W*dpr; cv.height = H*dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function rr(x, y, w, h, r){ ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+
+  function card(x, y, s, ch, state, lift){
+    ctx.save(); ctx.translate(0, -lift);
+    ctx.fillStyle = 'rgba(0,0,0,.25)'; rr(x + 3, y + 6, s, s*1.25, s*0.12); ctx.fill();
+    ctx.fillStyle = state === 'hit' ? C('--hit') : state === 'match' ? '#d9f0e2' : C('--card');
+    rr(x, y, s, s*1.25, s*0.12); ctx.fill();
+    ctx.lineWidth = Math.max(2, s*0.05);
+    ctx.strokeStyle = state === 'hit' ? '#b8862a' : state === 'match' ? C('--match') : C('--cardEdge');
+    ctx.stroke();
+    ctx.fillStyle = C('--cardInk');
+    ctx.font = `bold ${Math.round(s*0.62)}px "Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(ch, x + s/2, y + s*0.66);
+    ctx.restore();
+  }
+
+  function frame(now){
+    const dt = Math.min(100, now - (lastT || now)); lastT = now;
+
+    if (auto){
+      carry += SPEED * dt / 1000;
+      while (carry >= 1 && auto){ carry -= 1; onResult(draw1(L)); }
+      updateText();
+    }
+
+    let show = cur, settledAll = true, settled = [];
+    if (rolling){
+      const el = now - rolling.t0;
+      show = rolling.final.map((c, i) => {
+        const stop = 350 + i * 180;
+        if (el >= stop){ settled[i] = true; return c; }
+        settledAll = false; return pick(i === 0 ? FIRST : ALL);
+      });
+      if (settledAll){ onResult(rolling.final); rolling = null; updateText(); show = cur; }
+    }
+
+    ctx.clearRect(0, 0, W, H);
+    const gap = Math.max(6, W * 0.02);
+    const s = Math.min((W - 40 - gap*(L - 1)) / L, (H - 70) / 1.25, 130);
+    const x0 = (W - (s*L + gap*(L - 1))) / 2, y0 = (H - s*1.25) / 2 - (target ? 14 : 0);
+    const hitNow = celebrate && now - celebrate < 2600;
+
+    for (let i = 0; i < L; i++){
+      const ch = show[i] || '？';
+      let state = '';
+      if (hitNow) state = 'hit';
+      else if (target && ch === target[i] && (!rolling || settled[i])) state = 'match';
+      const lift = hitNow ? Math.abs(Math.sin((now - celebrate)/180 + i*0.7)) * s*0.12 : 0;
+      card(x0 + i*(s + gap), y0, s, ch, state, lift);
+      if (target){
+        ctx.fillStyle = C('--sub');
+        ctx.font = `${Math.round(Math.max(13, s*0.2))}px "Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        ctx.fillText(target[i], x0 + i*(s + gap) + s/2, y0 + s*1.25 + 12);
+      }
+    }
+
+    if (hitNow){
+      ctx.fillStyle = C('--hit'); ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.font = `bold ${Math.round(Math.min(40, W*0.07))}px "Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif`;
+      ctx.fillText(`大当たり！（${fmt(hits[hits.length-1])}回目）`, W/2, y0 - 12);
+    }
+
+    sparks = sparks.filter(p => p.life > 0);
+    for (const p of sparks){
+      p.x += p.vx; p.y += p.vy; p.vy += 0.12; p.life -= 0.012;
+      ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.c;
+      ctx.fillRect(p.x, p.y, p.r, p.r*1.6);
+    }
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(frame);
+  }
+
+  nameIn.addEventListener('input', readName);
+  lenIn.addEventListener('input', () => setLen(+lenIn.value));
+  oneBtn.addEventListener('click', pullOne);
+  autoBtn.addEventListener('click', () => setAuto(!auto));
+  resetBtn.addEventListener('click', () => { setAuto(false); setLen(L); });
+  window.addEventListener('resize', resize);
+
+  // ?name=そら で名前を入れた状態から。?clean で録画用（操作パネルを隠して自動でどんどんひく）
+  if (params.get('name')) nameIn.value = params.get('name');
+  resize(); setLen(+(params.get('len') || 2)); readName();
+  requestAnimationFrame(frame);
+  if (clean) setAuto(true);
+})();
+</script>
+</body>
+</html>
