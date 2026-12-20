@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>同じタイル、2つの見方</title>
+<style>
+  :root{
+    --board:#1f3a34; --board2:#284a42; --chalk:#f3f1e7; --sub:#a9c2b8;
+    --tile:#f2c14e; --tileEdge:#b8862a; --row:#8ecae6; --col:#ffb4a2;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--board);color:var(--chalk);
+    font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;}
+  .wrap{max-width:760px;margin:0 auto;padding:12px 14px 18px;display:flex;flex-direction:column;gap:10px;min-height:100%}
+  .hint{font-size:15px;line-height:1.5;color:var(--sub);text-align:center}
+  .hint b{color:var(--chalk)}
+  .stage{position:relative;flex:1;min-height:320px;background:var(--board2);border-radius:10px;
+    box-shadow:inset 0 0 0 2px rgba(255,255,255,.06)}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .formula{text-align:center;font-size:22px;min-height:34px;line-height:1.5}
+  .formula .r{color:var(--row)} .formula .c{color:var(--col)}
+  .controls{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+  button{font:inherit;font-size:17px;padding:10px 20px;border-radius:999px;border:2px solid var(--tile);
+    background:transparent;color:var(--chalk);cursor:pointer}
+  button:active{background:var(--tile);color:var(--board)}
+  body.clean .hint,body.clean .controls{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hint">同じタイルを、<b>横のまとまり</b>で見るか、<b>たてのまとまり</b>で見るか。<br>式はかわる？ 数はかわる？</div>
+  <div class="stage"><canvas id="cv"></canvas></div>
+  <div class="formula" id="formula"></div>
+  <div class="controls">
+    <button id="view">見方をかえる</button>
+    <button id="other">べつの長方形</button>
+  </div>
+</div>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const clean = params.has('clean');
+  if (clean) document.body.classList.add('clean');
+
+  const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  const fEl = document.getElementById('formula');
+  const css = getComputedStyle(document.documentElement);
+  const C = k => css.getPropertyValue(k).trim();
+
+  let W=0, H=0;
+  let cols = +(params.get('c')||4), rows = +(params.get('r')||3);
+  let mode = 0;            // 0:そのまま 1:横で見る 2:たてで見る 3:両方 4:90°回す
+  const MODES = 5;
+  let angFrom = 0, angTo = 0, angT = 0;   // 回転アニメ
+  let modeT = 0;           // モード切替時刻（帯のフェード用）
+  const shapes = [[4,3],[5,2],[3,2],[6,2],[5,3],[4,2],[6,3],[5,4]];
+
+  function setFormula(){
+    const n = cols*rows;
+    const R = `<span class="r">${cols}こずつ ${rows}だん → ${cols}×${rows}</span>`;
+    const Cc = `<span class="c">${rows}こずつ ${cols}れつ → ${rows}×${cols}</span>`;
+    if (mode===0) fEl.innerHTML = `タイルは ${n}まい`;
+    if (mode===1) fEl.innerHTML = `${R} ＝ ${n}`;
+    if (mode===2) fEl.innerHTML = `${Cc} ＝ ${n}`;
+    if (mode===3) fEl.innerHTML = `${cols}×${rows} も ${rows}×${cols} も、同じ ${n}まい`;
+    if (mode===4) fEl.innerHTML = `90°回すと、<span class="r">${cols}こずつのまとまり</span>がたてになる。${n}まいのまま`;
+  }
+
+  function resize(){
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio||1;
+    W=r.width; H=r.height; cv.width=W*dpr; cv.height=H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+
+  function rr(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+  function draw(now){
+    ctx.clearRect(0,0,W,H);
+    const pad = 46;
+    // 回しても画面に収まる大きさ
+    const s = Math.min((W-pad*2)/cols, (H-pad*2)/rows, (W-pad*2)/rows, (H-pad*2)/cols, 64);
+    const ox = (W - s*cols)/2, oy = (H - s*rows)/2, g = s*0.1;
+    const fade = mode===4 ? 1 : Math.min(1,(now-modeT)/350);
+    const k = Math.min(1, Math.max(0,(now-angT)/900));
+    const e = k<.5 ? 4*k*k*k : 1-Math.pow(-2*k+2,3)/2;
+    const ang = angFrom + (angTo-angFrom)*e;
+    ctx.save(); ctx.translate(W/2,H/2); ctx.rotate(ang); ctx.translate(-W/2,-H/2);
+
+    // タイル
+    for (let r=0;r<rows;r++) for (let c=0;c<cols;c++){
+      rr(ox+c*s+g/2, oy+r*s+g/2, s-g, s-g, Math.min(6,s*0.15));
+      ctx.fillStyle = C('--tile'); ctx.fill();
+      ctx.lineWidth = Math.max(1,s*0.05); ctx.strokeStyle = C('--tileEdge'); ctx.stroke();
+    }
+
+    ctx.lineWidth = Math.max(2.5, s*0.06);
+    ctx.font = `bold ${Math.max(13, Math.min(20, s*0.34))}px sans-serif`;
+    ctx.textBaseline = 'middle';
+    // 横のまとまり
+    if (mode===1 || mode===3 || mode===4){
+      ctx.globalAlpha = fade; ctx.strokeStyle = C('--row'); ctx.fillStyle = C('--row');
+      for (let r=0;r<rows;r++){
+        rr(ox-4, oy+r*s+3, s*cols+8, s-6, (s-6)/2); ctx.stroke();
+        if (mode===1){ ctx.textAlign='left'; ctx.fillText(`${cols}こ`, ox+s*cols+10, oy+r*s+s/2); }
+      }
+    }
+    // たてのまとまり
+    if (mode===2 || mode===3){
+      ctx.globalAlpha = fade; ctx.strokeStyle = C('--col'); ctx.fillStyle = C('--col');
+      for (let c=0;c<cols;c++){
+        rr(ox+c*s+3, oy-4, s-6, s*rows+8, (s-6)/2); ctx.stroke();
+        if (mode===2){ ctx.textAlign='center'; ctx.fillText(`${rows}こ`, ox+c*s+s/2, oy+s*rows+22); }
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    requestAnimationFrame(draw);
+  }
+
+  function setAngle(to, animate){
+    const now = performance.now();
+    if (animate){ angFrom = currentAngle(now); angT = now; } else { angFrom = to; angT = 0; }
+    angTo = to;
+  }
+  function currentAngle(now){
+    const k = Math.min(1, Math.max(0,(now-angT)/900));
+    const e = k<.5 ? 4*k*k*k : 1-Math.pow(-2*k+2,3)/2;
+    return angFrom + (angTo-angFrom)*e;
+  }
+  function nextView(){
+    mode = (mode+1)%MODES; modeT = performance.now(); setFormula();
+    setAngle(mode===4 ? Math.PI/2 : 0, true);
+  }
+  function other(){
+    let p; do { p = shapes[Math.floor(Math.random()*shapes.length)]; } while (p[0]===cols && p[1]===rows);
+    [cols, rows] = p; mode = 0; modeT = performance.now(); setFormula(); setAngle(0, false);
+  }
+
+  document.getElementById('view').addEventListener('click', nextView);
+  document.getElementById('other').addEventListener('click', other);
+  window.addEventListener('resize', resize);
+  resize(); setFormula(); requestAnimationFrame(draw);
+
+  // 録画用：?clean で見方を自動で切りかえる（?c=4&r=3 で形を指定）
+  if (clean) setInterval(nextView, 2000);
+})();
+</script>
+</body>
+</html>

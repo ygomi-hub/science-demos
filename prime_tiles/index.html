@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>素数ってなに？タイルで長方形が作れない数</title>
+<style>
+  :root{
+    --board:#1f3a34; --board2:#284a42; --chalk:#f3f1e7; --sub:#a9c2b8;
+    --tile:#f2c14e; --tileEdge:#b8862a; --prime:#ef6f4c; --comp:#e9d9a6; --one:#7d918a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--board);color:var(--chalk);
+    font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;}
+  .wrap{max-width:760px;margin:0 auto;padding:12px 14px 18px;display:flex;flex-direction:column;gap:10px;min-height:100%}
+  .hint{font-size:15px;line-height:1.5;color:var(--sub);text-align:center}
+  .hint b{color:var(--chalk)}
+  .stage{position:relative;flex:1;min-height:320px;background:var(--board2);border-radius:10px;
+    box-shadow:inset 0 0 0 2px rgba(255,255,255,.06)}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .formula{text-align:center;font-size:22px;letter-spacing:.03em;min-height:32px}
+  .verdict{text-align:center;font-size:18px;min-height:28px;font-weight:bold}
+  .verdict.prime{color:var(--prime)}
+  .controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center}
+  .num{display:flex;align-items:center;gap:8px;font-size:17px;white-space:nowrap}
+  .num output{display:inline-block;min-width:2.2em;text-align:right;font-size:24px;font-weight:bold}
+  input[type=range]{width:min(44vw,260px);accent-color:var(--tile)}
+  button{font:inherit;font-size:17px;padding:10px 20px;border-radius:999px;border:2px solid var(--tile);
+    background:transparent;color:var(--chalk);cursor:pointer}
+  button:active{background:var(--tile);color:var(--board)}
+  .strip{display:grid;grid-template-columns:repeat(12,1fr);gap:4px;max-width:520px;margin:0 auto;width:100%}
+  .strip div{font-size:13px;text-align:center;padding:7px 0;border-radius:4px;
+    background:rgba(255,255,255,.06);color:var(--sub);cursor:pointer;user-select:none;
+    -webkit-tap-highlight-color:transparent}
+  .strip div:hover{box-shadow:inset 0 0 0 1px var(--sub)}
+  .strip .p{background:var(--prime);color:#fff;font-weight:bold}
+  .strip .c{background:var(--comp);color:#5a4a1e}
+  .strip .o{background:var(--one);color:#fff}
+  .strip .cur{outline:2px solid var(--chalk)}
+  .legend{font-size:12px;color:var(--sub);text-align:center}
+  .legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 10px;vertical-align:-1px}
+  body.clean .hint,body.clean .controls,body.clean .strip,body.clean .legend,body.clean .formula{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hint">タイルを<b>並べかえて</b>、長方形をさがそう。<br><b>1列にしかならない数</b>が「素数」。</div>
+  <div class="stage"><canvas id="cv"></canvas></div>
+  <div class="formula" id="formula"></div>
+  <div class="verdict" id="verdict"></div>
+  <div class="controls">
+    <label class="num">タイル <input type="range" id="n" min="1" max="36" value="12"> <output id="nOut">12</output>まい</label>
+    <button id="btn">並べかえる</button>
+  </div>
+  <div class="strip" id="strip"></div>
+  <div class="legend"><span style="background:var(--prime)"></span>素数 <span style="background:var(--comp)"></span>素数でない <span style="background:var(--one)"></span>1（とくべつ）</div>
+</div>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const clean = params.has('clean');
+  if (clean) document.body.classList.add('clean');
+
+  const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  const nIn = document.getElementById('n'), nOut = document.getElementById('nOut');
+  const btn = document.getElementById('btn');
+  const formulaEl = document.getElementById('formula'), verdictEl = document.getElementById('verdict');
+  const stripEl = document.getElementById('strip');
+  const MAX = 36;
+  const css = getComputedStyle(document.documentElement);
+  const C = k => css.getPropertyValue(k).trim();
+
+  let W = 0, H = 0, dpr = 1;
+  let N = +(params.get('n') || nIn.value);
+  N = Math.max(1, Math.min(MAX, N)); nIn.value = N;
+  let arrs = [], idx = 0, seen = new Set();
+  const known = {};           // n -> 'p' | 'c' | 'o'
+  let tiles = [];             // {x,y,tx,ty,t0,delay,alpha}
+  let layout = {s:0, ox:0, oy:0};
+
+  function pairs(n){ const r=[]; for(let a=1;a*a<=n;a++) if(n%a===0) r.push([a,n/a]); return r; }
+
+  // 長い辺を画面の長い方向に向ける（回しても同じ長方形）
+  function dims(p){ const [a,b]=p; return (H>W*1.05)?{cols:a,rows:b}:{cols:b,rows:a}; }
+
+  function computeLayout(p){
+    const {cols,rows} = dims(p), pad = 24;
+    const s = Math.min((W-pad*2)/cols, (H-pad*2)/rows, 56);
+    return {s, cols, rows, ox:(W-s*cols)/2, oy:(H-s*rows)/2};
+  }
+
+  function targets(animate){
+    const L = computeLayout(arrs[idx]); layout = L;
+    const now = performance.now();
+    for (let k=0;k<N;k++){
+      const col = k % L.cols, row = Math.floor(k / L.cols);
+      const tx = L.ox + col*L.s, ty = L.oy + row*L.s;
+      if (!tiles[k]) tiles[k] = {x:tx, y:ty+30, alpha:0};
+      const t = tiles[k];
+      t.fx = t.x; t.fy = t.y; t.tx = tx; t.ty = ty;
+      t.t0 = now; t.delay = animate ? k*14 : 0; t.dur = animate ? 520 : 1;
+    }
+    tiles.length = N;
+  }
+
+  function setN(n){
+    N = n; nOut.textContent = n;
+    arrs = pairs(n); idx = 0; seen = new Set([0]);
+    targets(true); updateText(); buildStrip();
+  }
+
+  function next(){
+    if (arrs.length === 1){ // 素数 or 1：ほかの並べ方はない
+      shake = performance.now();
+      seen.add(0); markKnown(); updateText(); return;
+    }
+    idx = (idx + 1) % arrs.length; seen.add(idx);
+    targets(true); markKnown(); updateText();
+  }
+
+  // 全部の並べ方を見たら判定（1列しかない数は、1回押した時点で判定）
+  function markKnown(){
+    if (seen.size >= arrs.length){
+      known[N] = N===1 ? 'o' : (arrs.length===1 ? 'p' : 'c');
+      buildStrip();
+    }
+  }
+
+  function updateText(){
+    const [a,b] = arrs[idx];
+    formulaEl.textContent = `${N} ＝ ${a} × ${b}`;
+    verdictEl.className = 'verdict';
+    if (!known[N]) {
+      verdictEl.textContent = arrs.length>1 ? `長方形 ${seen.size}通り目` : '';
+      return;
+    }
+    if (N === 1){ verdictEl.textContent = '1まいだけ。1は素数に入れないきまり'; return; }
+    if (arrs.length === 1){
+      verdictEl.textContent = `1列にしかならない！ ${N}は素数`; verdictEl.classList.add('prime');
+    } else {
+      const list = arrs.map(p=>`${p[0]}×${p[1]}`).join('、');
+      verdictEl.textContent = `長方形は${arrs.length}通り（${list}）。素数ではない`;
+    }
+  }
+
+  function buildStrip(){
+    stripEl.innerHTML = '';
+    for (let i=1;i<=MAX;i++){
+      const d = document.createElement('div');
+      d.textContent = i;
+      if (known[i]) d.classList.add(known[i]);
+      if (i===N) d.classList.add('cur');
+      d.addEventListener('click', () => { nIn.value = i; setN(i); });
+      stripEl.appendChild(d);
+    }
+  }
+
+  let shake = 0;
+  const ease = t => t<0?0:t>1?1:1-Math.pow(1-t,3);
+
+  function resize(){
+    const r = cv.getBoundingClientRect(); dpr = window.devicePixelRatio||1;
+    W = r.width; H = r.height; cv.width = W*dpr; cv.height = H*dpr;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    if (arrs.length) targets(false);
+  }
+
+  function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+  function draw(now){
+    ctx.clearRect(0,0,W,H);
+    let sx = 0;
+    if (now - shake < 400){ const t=(now-shake)/400; sx = Math.sin(t*Math.PI*6)*8*(1-t); }
+    const s = layout.s, gap = Math.max(1, s*0.08), isPrime = known[N]==='p';
+    for (const t of tiles){
+      const p = ease((now - t.t0 - t.delay)/t.dur);
+      t.x = t.fx + (t.tx - t.fx)*p; t.y = t.fy + (t.ty - t.fy)*p;
+      t.alpha = Math.min(1, (t.alpha||0) + 0.08);
+      ctx.globalAlpha = t.alpha;
+      const x = t.x + gap/2 + sx, y = t.y + gap/2, w = s - gap;
+      roundRect(x, y, w, w, Math.min(6, w*0.18));
+      ctx.fillStyle = isPrime ? C('--prime') : C('--tile'); ctx.fill();
+      ctx.lineWidth = Math.max(1, w*0.06); ctx.strokeStyle = isPrime ? '#b3462b' : C('--tileEdge'); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(draw);
+  }
+
+  nIn.addEventListener('input', () => setN(+nIn.value));
+  btn.addEventListener('click', next);
+  window.addEventListener('resize', resize);
+
+  resize(); setN(N); requestAnimationFrame(draw);
+
+  // 録画用：?clean&n=12 で操作パネルを隠し、自動で並べかえる
+  if (clean) setInterval(next, 1800);
+})();
+</script>
+</body>
+</html>
