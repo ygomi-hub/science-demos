@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>倍数を消していくと素数だけが残る（エラトステネスのふるい）</title>
+<style>
+  :root{
+    --board:#1f3a34; --board2:#284a42; --chalk:#f3f1e7; --sub:#a9c2b8;
+    --cell:#e9d9a6; --cellInk:#4a3d18; --prime:#ef6f4c; --sieve:#f2c14e; --gone:#7d918a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--board);color:var(--chalk);
+    font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;}
+  .wrap{max-width:760px;margin:0 auto;padding:12px 14px 18px;display:flex;flex-direction:column;gap:10px;min-height:100%}
+  .hint{font-size:15px;line-height:1.5;color:var(--sub);text-align:center}
+  .hint b{color:var(--chalk)}
+  .stage{position:relative;flex:1;min-height:340px;background:var(--board2);border-radius:10px;
+    box-shadow:inset 0 0 0 2px rgba(255,255,255,.06)}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .msg{text-align:center;font-size:17px;line-height:1.55;min-height:54px}
+  .msg b{color:var(--sieve)} .msg .p{color:var(--prime);font-weight:bold}
+  .stats{display:flex;justify-content:center;gap:22px;font-size:15px;color:var(--sub)}
+  .stats output{font-size:22px;font-weight:bold;color:var(--chalk);margin:0 2px}
+  .controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center}
+  .num{display:flex;align-items:center;gap:8px;font-size:16px;white-space:nowrap}
+  .num output{display:inline-block;min-width:2.2em;text-align:right;font-size:22px;font-weight:bold}
+  input[type=range]{width:min(40vw,240px);accent-color:var(--sieve)}
+  button{font:inherit;font-size:17px;padding:10px 22px;border-radius:999px;border:2px solid var(--sieve);
+    background:transparent;color:var(--chalk);cursor:pointer}
+  button:active{background:var(--sieve);color:var(--board)}
+  .note{font-size:12px;color:var(--sub);text-align:center;line-height:1.5}
+  body.clean .hint,body.clean .controls,body.clean .stats,body.clean .note,body.clean .msg{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hint">いちばん小さい数で<b>ふるう</b>と、その倍数が消える。<br>くり返して、<b>最後までのこった数</b>が素数。</div>
+  <div class="stage"><canvas id="cv"></canvas></div>
+  <div class="msg" id="msg"></div>
+  <div class="stats">
+    <span>のこり<output id="left">0</output>こ</span>
+    <span>倍数をチェックした回数<output id="work">0</output>回</span>
+  </div>
+  <div class="controls">
+    <label class="num"><output id="nOut">100</output>まで <input type="range" id="n" min="30" max="400" step="10" value="100"></label>
+    <button id="btn">ふるう ▶</button>
+  </div>
+  <div class="note">うすく光るマスは、もう消えている数を、もう一度チェックしたところ。</div>
+</div>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const clean = params.has('clean');
+  if (clean) document.body.classList.add('clean');
+
+  const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  const nIn = document.getElementById('n'), nOut = document.getElementById('nOut');
+  const btn = document.getElementById('btn'), msgEl = document.getElementById('msg');
+  const leftEl = document.getElementById('left'), workEl = document.getElementById('work');
+  const css = getComputedStyle(document.documentElement);
+  const C = k => css.getPropertyValue(k).trim();
+
+  let W = 0, H = 0;
+  let N = +(params.get('n') || nIn.value);
+  N = Math.max(30, Math.min(400, N)); nIn.value = N;
+
+  // cell state: 'alive' | 'prime' | 'gone' | 'one'
+  let st = [], fade = [], ghost = [], pop = [];
+  let lastP = 1, work = 0, done = false, busy = false, curP = 0;
+  let timers = [];
+  let L = {cols:10, rows:10, s:30, ox:0, oy:0};
+
+  function layout(){
+    let best = null;
+    for (const c of N <= 100 ? [10] : [10, 20]) {
+      const r = Math.ceil(N / c), pad = 10;
+      const s = Math.min((W - pad*2) / c, (H - pad*2) / r, 64);
+      if (!best || s > best.s + 0.5) best = {cols:c, rows:r, s};
+    }
+    best.ox = (W - best.s * best.cols) / 2; best.oy = (H - best.s * best.rows) / 2;
+    L = best;
+  }
+
+  function reset(){
+    timers.forEach(clearTimeout); timers = [];
+    st = []; fade = []; ghost = []; pop = [];
+    for (let i = 1; i <= N; i++){ st[i] = i === 1 ? 'one' : 'alive'; fade[i] = i === 1 ? 0.35 : 1; ghost[i] = 0; pop[i] = 0; }
+    lastP = 1; work = 0; done = false; busy = false; curP = 0;
+    nOut.textContent = N; btn.textContent = 'ふるう ▶';
+    setMsg(`1は素数に入れないので、はじめからよけておく。<br>「ふるう」を押すと、<b>2</b>からはじめる。`);
+    layout(); stats();
+  }
+
+  const aliveCount = () => { let k = 0; for (let i = 2; i <= N; i++) if (st[i] !== 'gone') k++; return k; };
+  function stats(){ leftEl.textContent = aliveCount(); workEl.textContent = work; }
+  function setMsg(h){ msgEl.innerHTML = h; }
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+
+  function step(){
+    if (busy) return;
+    if (done){ reset(); return; }
+    // 次にふるう数：まだ残っている、いちばん小さい数
+    let p = lastP + 1;
+    while (p <= N && st[p] !== 'alive') p++;
+    if (p > N || p * p > N){ finish(p); return; }
+
+    busy = true; lastP = p; curP = p; st[p] = 'prime'; pop[p] = performance.now();
+    const ms = [];
+    for (let m = p * p; m <= N; m += p) ms.push(m);
+    const head = p === 2
+      ? `<span class="p">2</span>はのこす。2の倍数（4, 6, 8, …）を消す。`
+      : `<span class="p">${p}</span>はのこす。${p}×${p}＝<b>${p*p}</b>から、${p}おきに消す。<br>${p}×2〜${p}×${p-1}は、もっと小さい数ですでに消えている。`;
+    setMsg(head);
+    const dt = Math.max(18, Math.min(110, 2400 / ms.length));
+    ms.forEach((m, k) => later(() => {
+      work++;
+      if (st[m] === 'alive'){ st[m] = 'gone'; } else { ghost[m] = performance.now(); }
+      stats();
+    }, 350 + k * dt));
+    later(() => { busy = false; curP = 0; stats(); }, 350 + ms.length * dt + 250);
+  }
+
+  function finish(p){
+    busy = true; done = true;
+    const rest = [];
+    for (let i = 2; i <= N; i++) if (st[i] === 'alive') rest.push(i);
+    const used = []; for (let i = 2; i <= N; i++) if (st[i] === 'prime') used.push(i);
+    const r = Math.sqrt(N), rs = Number.isInteger(r) ? `${r}` : `約${r.toFixed(1)}`;
+    const why = p <= N
+      ? `つぎは<span class="p">${p}</span>。でも${p}×${p}＝${p*p}は${N}より大きいので、<b>もうふるわなくていい</b>。`
+      : `もうふるう数がない。`;
+    setMsg(`${why}<br>√${N}＝${rs}までの数（${used.join(', ')}）でふるえば、のこりは全部素数。`);
+    const dt = Math.max(8, Math.min(60, 1500 / Math.max(1, rest.length)));
+    rest.forEach((m, k) => later(() => { st[m] = 'prime'; pop[m] = performance.now(); }, k * dt));
+    later(() => {
+      const all = aliveCount();
+      setMsg(`${N}までの素数は<span class="p">${all}こ</span>。<br>√${N}＝${rs}までの数でふるうだけで、全部見つかった。`);
+      btn.textContent = 'もう一度'; busy = false; stats();
+    }, rest.length * dt + 700);
+  }
+
+  function rr(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+  function draw(now){
+    ctx.clearRect(0,0,W,H);
+    const s = L.s, g = Math.max(1, s * 0.1), w = s - g;
+    const font = Math.max(8, Math.min(20, s * 0.42));
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `bold ${font}px "Hiragino Maru Gothic ProN","Hiragino Sans","Meiryo",sans-serif`;
+    for (let i = 1; i <= N; i++){
+      const c = (i - 1) % L.cols, r = Math.floor((i - 1) / L.cols);
+      const cx = L.ox + c * s + s/2, cy = L.oy + r * s + s/2;
+      // 消える：小さくなって薄くなる
+      if (st[i] === 'gone' && fade[i] > 0) fade[i] = Math.max(0, fade[i] - 0.06);
+      let a = fade[i], k = st[i] === 'gone' ? 0.4 + 0.6 * a : 1;
+      if (pop[i]) { const t = (now - pop[i]) / 350; if (t < 1) k = 1 + 0.25 * Math.sin(t * Math.PI); }
+      if (a > 0.01){
+        const ww = w * k;
+        ctx.globalAlpha = a;
+        rr(cx - ww/2, cy - ww/2, ww, ww, Math.min(6, ww * 0.18));
+        ctx.fillStyle = st[i] === 'prime' ? C('--prime') : st[i] === 'one' ? C('--gone') : C('--cell');
+        ctx.fill();
+        if (s >= 13){ ctx.fillStyle = st[i] === 'prime' || st[i] === 'one' ? '#fff' : C('--cellInk'); ctx.fillText(i, cx, cy + 1); }
+        ctx.globalAlpha = 1;
+      }
+      // もう消えている数をもう一度チェックした
+      if (ghost[i]){
+        const t = (now - ghost[i]) / 500;
+        if (t < 1){ ctx.globalAlpha = 0.6 * (1 - t); ctx.lineWidth = 2; ctx.strokeStyle = C('--sieve');
+          rr(cx - w/2, cy - w/2, w, w, Math.min(6, w * 0.18)); ctx.stroke(); ctx.globalAlpha = 1; }
+      }
+      // いまふるっている数
+      if (i === curP){
+        ctx.lineWidth = Math.max(2, s * 0.09); ctx.strokeStyle = C('--sieve');
+        rr(cx - w/2 - 2, cy - w/2 - 2, w + 4, w + 4, Math.min(8, w * 0.22)); ctx.stroke();
+      }
+    }
+    requestAnimationFrame(draw);
+  }
+
+  function resize(){
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    W = r.width; H = r.height; cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr,0,0,dpr,0,0); layout();
+  }
+
+  nIn.addEventListener('input', () => { N = +nIn.value; reset(); });
+  btn.addEventListener('click', step);
+  window.addEventListener('resize', resize);
+  resize(); reset(); requestAnimationFrame(draw);
+
+  // 録画用：?clean&n=100 で操作と数値を隠し、自動でふるい続ける
+  if (clean) {
+    let doneAt = 0;
+    setInterval(() => {
+      if (busy) return;
+      if (done) { if (!doneAt) doneAt = performance.now(); if (performance.now() - doneAt < 2500) return; doneAt = 0; }
+      step();
+    }, 600);
+  }
+})();
+</script>
+</body>
+</html>

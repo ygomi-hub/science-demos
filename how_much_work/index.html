@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>素数さがしの手間はどれくらいふえる？</title>
+<style>
+  :root{
+    --board:#1f3a34; --board2:#284a42; --chalk:#f3f1e7; --sub:#a9c2b8;
+    --a:#e9d9a6; --b:#f2c14e; --c:#ef6f4c;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--board);color:var(--chalk);
+    font-family:"Hiragino Maru Gothic ProN","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;}
+  .wrap{max-width:760px;margin:0 auto;padding:12px 14px 20px;display:flex;flex-direction:column;gap:12px}
+  .hint{font-size:15px;line-height:1.5;color:var(--sub);text-align:center}
+  .hint b{color:var(--chalk)}
+  .controls{display:flex;flex-direction:column;align-items:center;gap:6px}
+  .big{font-size:20px} .big output{font-size:30px;font-weight:bold;margin:0 4px}
+  input[type=range]{width:min(86vw,420px);accent-color:var(--b)}
+  .ticks{display:flex;justify-content:space-between;width:min(86vw,420px);font-size:11px;color:var(--sub)}
+  .row{background:var(--board2);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+  .ttl{font-size:16px;font-weight:bold}
+  .ttl small{font-weight:normal;color:var(--sub);font-size:13px;margin-left:4px}
+  .bar{height:18px;border-radius:9px;background:rgba(255,255,255,.07);overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:9px;width:0;transition:width .45s ease}
+  .nums{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 14px;font-size:14px;color:var(--sub)}
+  .nums b{color:var(--chalk);font-size:18px}
+  .x10{font-size:13px;color:var(--sub)}
+  .x10 b{color:var(--chalk)}
+  .foot{font-size:12px;color:var(--sub);line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hint"><b>○○までの素数をぜんぶ見つける</b>のに、何回計算する？<br>数をふやしたとき、<b>手間のふえ方</b>をくらべよう。</div>
+  <div class="controls">
+    <div class="big"><output id="nOut">100</output>までの素数をさがす</div>
+    <input type="range" id="k" min="0" max="8" step="1" value="0">
+    <div class="ticks"><span>100</span><span>1000</span><span>1万</span><span>10万</span><span>100万</span></div>
+  </div>
+
+  <div class="row">
+    <div class="ttl">① 1つずつ、全部の数で割ってためす<small>7なら 2,3,4,5,6 で割る</small></div>
+    <div class="bar"><i id="barA" style="background:var(--a)"></i></div>
+    <div class="nums"><span>割り算 <b id="cntA"></b> 回</span><span id="timeA"></span></div>
+    <div class="x10" id="xA"></div>
+  </div>
+  <div class="row">
+    <div class="ttl">② √nまでの数で割ってためす<small>97なら 2〜9 で割れば十分</small></div>
+    <div class="bar"><i id="barB" style="background:var(--b)"></i></div>
+    <div class="nums"><span>割り算 <b id="cntB"></b> 回</span><span id="timeB"></span></div>
+    <div class="x10" id="xB"></div>
+  </div>
+  <div class="row">
+    <div class="ttl">③ エラトステネスのふるい<small>√Nまでの数の倍数を消す</small></div>
+    <div class="bar"><i id="barC" style="background:var(--c)"></i></div>
+    <div class="nums"><span>倍数のチェック <b id="cntC"></b> 回</span><span id="timeC"></span></div>
+    <div class="x10" id="xC"></div>
+  </div>
+
+  <div class="foot">
+    ・バーの長さは①を基準にした割合。②③は、数が大きくなるとほとんど見えなくなる。<br>
+    ・①②は、割り切れたところでやめて次の数へ進む。<br>
+    ・「数がふえると手間がどれだけふえるか」を、計算量（けいさんりょう）という。
+  </div>
+</div>
+<script>
+(() => {
+  const STOPS = [100, 300, 1000, 3000, 10000, 30000, 100000, 300000, 1000000];
+  const MAXN = 1000000;
+  // いちばん小さい素因数（spf）を一度だけ計算しておく
+  const spf = new Uint32Array(MAXN + 1);
+  for (let i = 2; i <= MAXN; i++) if (spf[i] === 0) { for (let j = i; j <= MAXN; j += i) if (spf[j] === 0) spf[j] = i; }
+
+  function counts(N){
+    let a = 0, b = 0, c = 0;
+    for (let n = 2; n <= N; n++){
+      const p = spf[n];
+      if (p < n){ a += p - 1; b += p - 1; }          // 割り切れた所でやめる
+      else { a += n - 2; const r = Math.floor(Math.sqrt(n)); b += Math.max(0, r - 1); }
+    }
+    for (let p = 2; p * p <= N; p++) if (spf[p] === p) c += Math.floor((N - p * p) / p) + 1;
+    return {a, b, c};
+  }
+
+  const $ = id => document.getElementById(id);
+  const sig = v => v >= 100 ? Math.round(v).toLocaleString('ja-JP') : String(parseFloat(v.toPrecision(3)));
+  const fmt = x => {
+    if (x >= 1e8) return sig(x / 1e8) + '億';
+    if (x >= 1e4) return sig(x / 1e4) + '万';
+    return Math.round(x).toLocaleString('ja-JP');
+  };
+  const nName = n => n >= 1e4 ? fmt(n) : n.toLocaleString('ja-JP');
+  function human(sec){
+    const f = (v, u) => `1回1秒なら 約${v < 10 ? v.toFixed(1).replace(/\.0$/, '') : Math.round(v).toLocaleString('ja-JP')}${u}`;
+    if (sec < 60) return f(sec, '秒');
+    if (sec < 3600) return f(sec / 60, '分');
+    if (sec < 86400) return f(sec / 3600, '時間');
+    if (sec < 86400 * 365) return f(sec / 86400, '日');
+    return f(sec / 86400 / 365, '年');
+  }
+
+  function show(){
+    const N = STOPS[+$('k').value];
+    $('nOut').textContent = nName(N);
+    const r = counts(N), base = Math.max(1, r.a);
+    const prev = N >= 1000 ? counts(N / 10) : null;
+    for (const [key, id] of [['a','A'],['b','B'],['c','C']]){
+      const v = r[key];
+      $('cnt' + id).textContent = fmt(v);
+      $('time' + id).textContent = human(v);
+      $('bar' + id).style.width = Math.max(0.4, 100 * v / base) + '%';
+      $('x' + id).innerHTML = prev
+        ? `${nName(N / 10)}まで → ${nName(N)}まで（10倍）で、手間は <b>約${(v / Math.max(1, prev[key])).toFixed(1)}倍</b>`
+        : '1000より上にすると、「10倍にしたら手間は何倍？」が出る';
+    }
+  }
+  $('k').addEventListener('input', show);
+  show();
+})();
+</script>
+</body>
+</html>
