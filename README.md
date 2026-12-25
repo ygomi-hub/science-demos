@@ -16,3 +16,5 @@
 - [ランダムに文字を選ぶと自分の名前はいつできる？](random_name)
 - [タイルの並べ方](rows_and_columns/)
 - [素数ってなに？](prime_tiles/)
+- [エラトステネスのふるい](eratosthenes/)
+- [素数をさがすのにかかる時間は？](how_much_work/)
